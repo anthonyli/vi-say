@@ -140,7 +140,18 @@ python scripts/city_captions.py aligned.json --audio final.wav --output subtitle
 
 ## 连续修订与成片
 
-同一期始终传同一个预览根目录。连续运行会返回 `v1/index.html`、`v2/index.html` 等永久链接，`latest` 指向最近一次成功构建。自编 HTML 用 `production.py publish-preview 已完成的预览目录 --output-dir 本期/前审`。导出前验证本版播放器、已冻结的合成组件、媒体和依赖锁文件指纹；后续修改公共组件，仍使用该版合成代码。测试样片和抽帧放在制作目录，交付时提供实际确认版本。使用以下入口从城市预览合成一条完整视频，包含画内字幕与旁白。命令会扫描实际导出的图片接点后写入 `正式交付/v2/城市正片-v2.mp4`。
+每座城市使用自己的前审根目录，同一期的修订始终传入这个目录。
+
+| 位置 | 用途 |
+| --- | --- |
+| `index.html` | 打开最新版。需要指定版本时，打开 `v1/index.html`、`v2/index.html` 等固定入口。 |
+| `共享资源/` | 本期各版共用照片、旁白和地图镜头。各版的 `media` 使用相对链接，同名文件内容变化时仍保留旧版对应的素材。整期迁移时一起移动前审根目录。 |
+| `配套文件/` | 按实际产物建立「播放与试听」「字幕与文稿」「资料与核对」「技术文件」四类入口，均指向最新版。 |
+| `分享包/` | 存放可外发的 `城市名-vN-离线播放.zip`。打包时写入该版引用的实际媒体，在独立目录解压并验证播放。 |
+
+标准城市播放器运行 `city-review` 时自动分类。自编城市 HTML 使用 `python scripts/production.py publish-preview 已完成的预览目录 --city --output-dir 本期/前审`。给最新版补入口播稿或来源说明后，运行 `python scripts/production.py organize-city-preview 本期/前审` 刷新分类入口，沿用原版本号。已有编号版本若各自保存一份媒体，可运行 `python scripts/production.py share-preview-media 本期/前审`，工具逐文件核对大小和哈希后再换成共享链接。
+
+导出前验证本版播放器、已冻结的合成组件、媒体和依赖锁文件指纹；后续修改公共组件，仍使用该版合成代码。测试样片和抽帧放在制作目录，交付时提供实际确认版本。使用以下入口从城市预览合成一条完整视频，包含画内字幕与旁白。命令会扫描实际导出的图片接点后写入 `正式交付/v2/城市正片-v2.mp4`。
 
 ```sh
 python scripts/production.py city-review 本期.json --output-dir 本期/前审

@@ -46,7 +46,8 @@ metadata:
 | 11. 检查与交付 | [delivery.md](references/stages/delivery.md) | 交付组合、实际检查记录 |
 
 - 新制完整视频默认先做 [HTML 前审](references/workflow.md#html-前审)。用户确认预览、进入完整发布交付时，先用 `production.py promote-delivery` 将前审清单转为正式清单，再渲染 MP4、核对三比例发布海报与发布文案，并对正式清单运行 `check-delivery`。已有同范围正式清单的局部修改沿用 `revise-delivery`。明确要求先看海报、仅制作海报或跳过 HTML 时，按对应约定执行。
-- 同一期 HTML 修订持续使用同一输出根目录，脚本分配 v1、v2…，按内容共享资源。交付具体版本；抽帧和自查短片留在制作目录。自编播放器同样用 [publish-preview](references/tools/city-production.md#连续修订与成片)。
+- 所有城市片沿用同一套前审目录。顶层 `index.html` 打开最新版，`v1/`、`v2/` 等保留各版，媒体放 `共享资源/`，可外发的离线 ZIP 放 `分享包/`；`配套文件/` 下按「播放与试听」「字幕与文稿」「资料与核对」「技术文件」归类。换城市、换委托人或自编播放器时均适用。
+- 同一期 HTML 修订持续使用同一输出根目录，脚本分配 v1、v2…，各版通过目录链接读取前审根目录唯一的 `共享资源/`。同名素材换内容时保留各版对应文件。交付具体版本；抽帧和自查短片留在制作目录。自编播放器同样用 [publish-preview](references/tools/city-production.md#连续修订与成片)。
 - 片尾在最终声音与时间轴里一起编排，不是最后另拼一段声音。
 
 ## 小龙系列的固定做法

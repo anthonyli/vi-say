@@ -11,7 +11,14 @@ import {loadRuntime} from './runtime.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export async function renderPreviewJobs(input, entry, jobs) {
   // Resolve the version once, including callers using the backward-compatible flat URL.
-  const previewDir = path.dirname(await fs.realpath(path.join(input, 'timeline.js')));
+  let timeline;
+  try {
+    timeline = await fs.realpath(path.join(input, 'timeline.js'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    timeline = await fs.realpath(path.join(input, 'latest', 'timeline.js'));
+  }
+  const previewDir = path.dirname(timeline);
   const source = await fs.readFile(path.join(previewDir, 'timeline.js'), 'utf8');
   const match = source.match(/^\s*window\.viSayPreview\s*=\s*([\s\S]+);\s*$/);
   if (!match) throw new Error('Expected an HTML preview timeline.js JSON assignment');

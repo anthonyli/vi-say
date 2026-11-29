@@ -177,6 +177,11 @@ class CityStory(unittest.TestCase):
         run = run_review()
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertTrue((self.out/'index.html').is_file())
-        index = (self.out/'地名逐句试听.html').read_text()
+        self.assertIn('latest/index.html', (self.out/'index.html').read_text())
+        self.assertFalse((self.out/'player.js').exists())
+        self.assertTrue((self.out/'配套文件/技术文件/player.js').samefile(self.out/'v1/player.js'))
+        link = self.out/'配套文件/播放与试听/地名逐句试听.html'
+        self.assertIn('../../latest/', link.read_text())
+        index = (self.out/'v1/地名逐句试听.html').read_text()
         self.assertIn('走向渡口。', index)
         self.assertIn('data-start="0.100" data-end="2.200"', index)
