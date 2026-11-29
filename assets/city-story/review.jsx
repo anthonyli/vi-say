@@ -7,6 +7,7 @@ import {transitionStyle} from '../remotion/cartoon-motion.mjs';
 import {glTransitionPreset} from '../remotion/gl-transitions.mjs';
 import GLScenePair from '../remotion/src/gl-transition.jsx';
 import './city-map.js';
+import {NationalMap} from './national-map.jsx';
 import {CityRoute} from './route-bubble.jsx';
 import {routeInk} from './route-palette.js';
 globalThis.viSayRouteInk = routeInk;
@@ -33,7 +34,9 @@ function Shot({shot, map, fps, hideLabel=false}) {
     ? 'scale('+(1.035+.055*travel)+') translateX('+((travel-.5)*1.8)+'%)'
     : 'translateX('+((travel-.5)*1.6)+'%) scale('+(.935+.045*travel)+')';
   return <AbsoluteFill style={{background:'#102020',overflow:'hidden'}}>
-    {shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={elapsed}/> :
+    {shot.introFile ? <Video muted src={media(shot.introFile,isRendering)} style={full}/> :
+      shot.national3d ? <NationalMap map={map} elapsed={elapsed} duration={shot.end-shot.start}/> :
+      shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={elapsed}/> :
       shot.kind === 'video' ? <Video muted {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={style}/> :
       <Img data-photo-motion={shot.pictureEffect} src={media(shot.file,isRendering)} style={{...style,transform:motion}}/>}
     {!hideLabel && <div style={{position:'absolute',top:34,left:46,fontSize:25,textShadow:shadow}}>{shot.label}</div>}
@@ -106,7 +109,7 @@ function CityFilm({shots, captions, map, fps, routeStops, reveals=[], credits, i
       {shot.kind !== 'map' && <AbsoluteFill style={{background:'linear-gradient(90deg,rgba(25,17,11,.68),transparent 62%)'}}/>}
       <div data-city-reveal="" style={{position:'absolute',...(shot.kind === 'map' ? {right:72,bottom:150,textAlign:'right'} : {left:76,top:222}),
         color:'#fff9ef',textShadow:'0 2px 6px #261b16, 0 1px 2px #221b16'}}>
-        <div style={{fontSize:25,fontWeight:600,letterSpacing:2}}>{group.title}</div>
+        {group.title && <div style={{fontSize:25,fontWeight:600,letterSpacing:2}}>{group.title}</div>}
         <div style={{fontFamily:'"Songti SC","Noto Serif CJK SC",serif',fontSize:62,lineHeight:1.45,fontWeight:700}}>
           {group.items.filter(item => time >= item.at).at(-1)?.text}
         </div>

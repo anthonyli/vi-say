@@ -93,9 +93,11 @@ def repeated_invitation(opening, closing):
 
 
 def timed_reveals(plan, coverage, captions, ids, spans, characters=None):
-    place_names = plan.get('reveal_style') == 'place-name'
+    has_names = '城名沿革' in coverage
+    explicit_names = plan.get('reveal_style') == 'place-name'
+    align_mentions = explicit_names or (has_names and bool(characters))
     offsets = []
-    if place_names:
+    if align_mentions:
         script = ''.join(compact(cue['text']) for cue in captions)
         if not characters or ''.join(row['char'] for row in characters) != script:
             raise ValueError('地名提示需要与本版字幕一致的逐字对齐')
@@ -118,6 +120,7 @@ def timed_reveals(plan, coverage, captions, ids, spans, characters=None):
         title = group['title']
         if not isinstance(group.get('items'), list) or not group['items']:
             raise ValueError(f'{title} 缺少随口播出现的步骤')
+        place_names = title == '城名沿革' or explicit_names
         end = captions[cue_index(ids, group.get('through'))]['end']
         items = []
         for step in group['items']:
@@ -131,13 +134,15 @@ def timed_reveals(plan, coverage, captions, ids, spans, characters=None):
             if title == '城名沿革' and compact(mention) not in compact(label):
                 raise ValueError('城名步骤的画面文字应包含这一句讲到的名称')
             at = cue['start']
-            if place_names:
+            if place_names and align_mentions:
                 index = offsets[ids[step['cue']]] + compact(cue['text']).index(compact(mention))
                 at = max(at, characters[index]['start'])
             if at >= end or (items and at <= items[-1]['at']):
                 raise ValueError(f'{title} 步骤须随旁白依次出现并在分组结束前显示')
-            items.append(dict(at=at, text=label))
+            items.append(dict(at=at, text=mention if title == '城名沿革' else label))
         reveal = dict(title=title, start=items[0]['at'], end=end, items=items)
+        if title == '城名沿革':
+            reveal['title'] = ''
         if place_names:
             reveal['style'] = 'place-name'
         reveals.append(reveal)

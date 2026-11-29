@@ -79,6 +79,9 @@ class CityEditorial(unittest.TestCase):
     def test_name_steps_use_aligned_cues_in_order(self):
         reveals,card,_ = self.review()
         self.assertEqual([s['at'] for s in reveals[0]['items']],[1,2])
+        self.assertEqual(reveals[0]['style'], 'place-name')
+        self.assertEqual(reveals[0]['title'], '')
+        self.assertEqual([s['text'] for s in reveals[0]['items']], ['渡口县','江州'])
         self.assertAlmostEqual(card['start'],4.45)
         steps = self.plan['coverage']['城名沿革']['steps']
         steps.reverse()

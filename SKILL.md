@@ -17,7 +17,7 @@ metadata:
 
 | 路线 | 固定入口 | 要点 |
 |---|---|---|
-| 城市介绍／城市人文片 | [城市介绍路线](references/routes/city-story.md) | 完整片沿一条路线讲全城市生活、文化来历和当代发展。配音前用 `city-check-script` 核对各题材原句，`city-review` 用实际声画复核，逐版交有声 HTML。要求三维时用 [route3d 与 city-render](references/tools/city-production.md#三维路线离线全景与图片转场)，城市封面用同页 city-poster 录入本城实景与物件。专题按指定范围 |
+| 城市介绍／城市人文片 | [城市介绍路线](references/routes/city-story.md) | 完整片沿一条路线讲全城市生活、文化来历和当代发展。配音前用 `city-check-script` 核对各题材原句，`city-review` 用实际声画复核，逐版交有声 HTML。完整城市片默认使用三维全国开场和本地三维路线，城名随口播单个替换。使用 [route3d 与 city-render](references/tools/city-production.md#三维路线离线全景与图片转场)，城市封面用同页 city-poster 录入本城实景与物件。专题按指定范围 |
 | 小龙讲解（GitHub、产品、知识） | `production.py init` → `review`（HTML 前审＋自查）→ `render`，见 [production.md](references/tools/production.md) | 默认 comic 漫画积木主题，不另写渲染工程 |
 | 播客／访谈精华 | [播客精华路线](references/tools/podcast-highlights.md) | 静音原画铺满画幅，新旁白讲重点，标签与气泡在讲到时出现 |
 | 有原始讲解的录屏精剪 | `prepare_recording.py` → HTML 前审 → `production.py render-recorded-edit`，见 [原声录屏剪辑](references/tools/recorded-video.md) | 原片顺序、原声、原速、原画幅；只剪冗余口头禅等，叠普通字幕和必要关键词气泡，保留真实操作连续性 |

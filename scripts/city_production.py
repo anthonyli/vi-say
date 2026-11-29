@@ -271,9 +271,24 @@ def build_review(plan_file, output):
             shot['transition'] = entrances[junction % len(entrances)]
             junction += 1
     model = None
-    if plan.get('route3d'):
+    full = report['scope'] == 'full'
+    mode = plan.get('map_mode', '3d' if full or plan.get('route3d') else '2d')
+    if mode not in ('2d', '3d'):
+        raise ValueError('map_mode 须为 3d 或 2d')
+    if mode == '3d':
+        route_file = plan.get('route3d', '路线模型.json')
+        if not (base / route_file).is_file():
+            raise ValueError(f'三维城市路线缺少 {route_file}，请先准备本期路线与地形')
+        shots[0]['national3d'] = True
+        intro = plan.get('intro_video')
+        if intro:
+            src = (base / intro).resolve()
+            if not src.is_file():
+                raise ValueError(f'缺少三维全国地图开场影片：{src}')
+            assets[src] = 'national-intro' + src.suffix.lower()
+            shots[0]['introFile'] = assets[src]
         from city_route import load_route
-        model, texture = load_route(base, plan['route3d'], shots, cue_starts, fps)
+        model, texture = load_route(base, route_file, shots, cue_starts, fps)
         arrivals = {stop['start'] for stop in model['stops']}
         for i, (shot, entry) in enumerate(zip(shots[1:], plan['shots'][1:])):
             effect = entry.get('transition')
