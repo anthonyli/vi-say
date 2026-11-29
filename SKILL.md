@@ -17,13 +17,15 @@ metadata:
 
 | 路线 | 固定入口 | 要点 |
 |---|---|---|
-| 城市介绍／城市人文片 | [城市介绍路线](references/routes/city-story.md) | 输入城市名即可启动取材与制作，以真实细节写城市性格，复用声音、前审、渲染与完整发布交付 |
+| 城市介绍／城市人文片 | [城市介绍路线](references/routes/city-story.md) | 完整片沿一条路线讲全城市生活、文化来历和当代发展。配音前用 `city-check-script` 核对各题材原句，`city-review` 用实际声画复核，逐版交有声 HTML。要求三维时用 [route3d 与 city-render](references/tools/city-production.md#三维路线离线全景与图片转场)，城市封面用同页 city-poster 录入本城实景与物件。专题按指定范围 |
 | 小龙讲解（GitHub、产品、知识） | `production.py init` → `review`（HTML 前审＋自查）→ `render`，见 [production.md](references/tools/production.md) | 默认 comic 漫画积木主题，不另写渲染工程 |
 | 播客／访谈精华 | [播客精华路线](references/tools/podcast-highlights.md) | 静音原画铺满画幅，新旁白讲重点，标签与气泡在讲到时出现 |
 | 有原始讲解的录屏精剪 | `prepare_recording.py` → HTML 前审 → `production.py render-recorded-edit`，见 [原声录屏剪辑](references/tools/recorded-video.md) | 原片顺序、原声、原速、原画幅；只剪冗余口头禅等，叠普通字幕和必要关键词气泡，保留真实操作连续性 |
 | 无声录屏素材制作 | [录屏分流](references/tools/recorded-video.md#先区分原声成片与录屏素材) → 脚本、按需配音、视频素材编排 → HTML 前审 | 演示缺少讲解时可适当补 TTS，优先使用当前视频音色；真实操作保持连续 |
 | 录屏漫画增强（明确选择漫画风时） | `assets/remotion/render-recorded.mjs`，见 [漫画录屏](references/tools/remotion.md#完整录屏的漫画积木路线) | 新配音、字幕或关键词气泡本身不代表选择漫画风 |
 | 企业产品片 | `--preset studio`，见 [产品演示动效](references/tools/business-effects.md) | 可隐藏角色；先用 `production.py catalog` 查实际模块 |
+
+用户用单期作品举例改技能时，只更新技能及相关测试。
 
 先区分有原始讲解的录屏与无声素材。有讲解时精剪优先于题材和系列风格路由：即使内容是 GitHub 项目，或要求字幕、关键词气泡，也不自动转成重新编剧的讲解片。连续视频是画面底层，禁止用抽帧、冻结画面、截图拼接或模拟点击替代实际操作；源画面的人头与光标默认保留。无声录屏可以作为素材写稿、配音、编排，不受原声精剪的“不新增讲解”限制；有声片中的短暂无声操作不算无声素材。录屏默认使用清晰简洁的普通字幕；气泡是提示形式，不代表漫画风，见 [录屏分流与精剪边界](references/tools/recorded-video.md)。
 
@@ -44,6 +46,7 @@ metadata:
 | 11. 检查与交付 | [delivery.md](references/stages/delivery.md) | 交付组合、实际检查记录 |
 
 - 新制完整视频默认先做 [HTML 前审](references/workflow.md#html-前审)。用户确认预览、进入完整发布交付时，先用 `production.py promote-delivery` 将前审清单转为正式清单，再渲染 MP4、核对三比例发布海报与发布文案，并对正式清单运行 `check-delivery`。已有同范围正式清单的局部修改沿用 `revise-delivery`。明确要求先看海报、仅制作海报或跳过 HTML 时，按对应约定执行。
+- 同一期 HTML 修订持续使用同一输出根目录，脚本分配 v1、v2…，按内容共享资源。交付具体版本；抽帧和自查短片留在制作目录。自编播放器同样用 [publish-preview](references/tools/city-production.md#连续修订与成片)。
 - 片尾在最终声音与时间轴里一起编排，不是最后另拼一段声音。
 
 ## 小龙系列的固定做法

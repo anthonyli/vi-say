@@ -45,6 +45,11 @@ def check(manifest, *, report_path=None):
     if not isinstance(items, dict) or not isinstance(omissions, dict):
         raise ValueError('artifacts and omissions must be objects')
     errors, records, excluded = [], [], []
+    # Older city releases predate the versioned template. Apply its cover evidence
+    # contract to a promoted city edition while keeping old manifests verifiable.
+    versioned_city = any(isinstance(items.get(role), dict) and items[role].get('path') and
+                         (manifest.parent / items[role]['path']).parent.joinpath('city-edition.json').is_file()
+                         for role in ('preview', 'timeline'))
     protected_paths = {manifest}
     revision = doc.get('revision')
     if isinstance(revision, dict) and revision.get('baseline'):
@@ -75,6 +80,13 @@ def check(manifest, *, report_path=None):
             errors.append(f'{role}: SHA256 missing or changed')
         if role in RATIOS:
             generation = item.get('generation', {})
+            if versioned_city and profile == 'self_media_narrated':
+                refs = generation.get('references', [])
+                subjects = generation.get('subjects', [])
+                if (generation.get('ratio') != role.removeprefix('poster_') or not generation.get('city')
+                        or len(subjects) != 2 or not all(subjects) or len(refs) < 2
+                        or len({r.get('sha256') for r in refs}) < 2):
+                    errors.append(f'{role}: 城市海报缺少本城实物参考或主体，使用 city-poster 生成对应画幅')
             if generation.get('method') != 'imagegen':
                 errors.append(f'{role}: missing imagegen provenance')
             else:

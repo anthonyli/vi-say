@@ -51,6 +51,15 @@ def sentence_sample(text, lexicon, occurrences, used_terms):
             'sample_coverage_complete': not remaining}
 
 
+# In Mandarin narration, a calendar year is read digit by digit.
+YEAR = re.compile(r'(?<![0-9一二三四五六七八九〇零])(?:[12][0-9]{3}|[一二][一二三四五六七八九〇零]{3})(?=年)')
+YEAR_DIGITS = str.maketrans('0123456789〇', '零一二三四五六七八九零')
+
+
+def spoken_years(text):
+    return YEAR.sub(lambda m: m.group().translate(YEAR_DIGITS), text)
+
+
 def prepare(text, lexicon):
     if not isinstance(text, str) or not text.strip():
         raise ValueError('Narration must not be blank')
@@ -59,6 +68,11 @@ def prepare(text, lexicon):
     for term, entry in lexicon.items():
         if not term or not isinstance(entry, dict) or not isinstance(entry.get('spoken'), str) or not entry['spoken'].strip():
             raise ValueError('Each term needs a nonempty spoken form; keep natural English words whole')
+    lexicon = dict(lexicon)
+    for match in YEAR.finditer(text):
+        term = match.group()+'年'
+        if term[:-1] not in lexicon:
+            lexicon.setdefault(term, {'spoken':spoken_years(term), 'notes':'年份逐字读，整句试听'})
     # Longest phrase first prevents a short entry from stealing a brand name.
     terms = sorted(lexicon, key=len, reverse=True)
     def term_pattern(t):

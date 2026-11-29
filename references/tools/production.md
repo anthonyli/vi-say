@@ -123,14 +123,14 @@ python scripts/production.py render PROJECT/project.json --output-dir OUTPUT/fin
 
 ## 浏览器前审
 
-按[本期设置](../workflow.md#html-前审)决定是否执行前审。用新的预览目录保存每个送审版本。第一条使用项目当前画面时间轴和静音轨，第二条使用正式旁白 WAV 和根据它对齐的场景、字幕、口型。全轨听审记录在正式渲染时验证，HTML 可作为直接听审的播放入口。
+按[本期设置](../workflow.md#html-前审)决定是否执行前审。同一期始终传相同的预览根目录，脚本按 v1、v2… 保存每个送审版本；发送打印出的具体版本链接。第一条使用项目当前画面时间轴和静音轨，第二条使用正式旁白 WAV 和根据它对齐的场景、字幕、口型。全轨听审记录在正式渲染时验证，HTML 可作为直接听审的播放入口。
 
 送审一律用 `review`：它生成同样的 HTML，并在 `self-check/` 里输出 `scenes.jpg`（每个场景内容最满的一帧）、`transitions.jpg`（每个转场的中间帧）和 `report.json`（画面长时间无变化、字幕闪过或读速过快）。先打开两张总览图逐格检查遮挡、空洞、拥挤、文字可读性和转场是否露黑，处理完报告里的每一项，再把 HTML 交给用户；`preview-html` 只在不需要自查的局部核对时使用。
 
 ```sh
-python scripts/production.py review PROJECT/project.json --output-dir PROJECT/review-v1
-python scripts/production.py review PROJECT/project.json --audio PROJECT/final.wav --output-dir PROJECT/review-v2 --serve
-node assets/remotion/preview-server.mjs PROJECT/review-v2 8765
+python scripts/production.py review PROJECT/project.json --output-dir PROJECT/review
+python scripts/production.py review PROJECT/project.json --audio PROJECT/final.wav --output-dir PROJECT/review --serve
+node assets/remotion/preview-server.mjs PROJECT/review/v2 8765
 ```
 
 `--serve` 在写完预览后用本机 `http://127.0.0.1:8765/` 继续提供文件，并支持分段请求。不要用 `python -m http.server`，它不响应 Range，Chrome 会无法拖动 WAV，画面和口播就对不齐。也不要直接双击 `index.html`。预览目录里的 `index.html`、播放器和 `media/` 要留在一起。点画面或按空格后，Remotion 画面、烧录字幕和口播从同一帧开始。默认高亮字幕在画面内同时显示中文和英文。这一步不生成 MP4。已有标准 Remotion 时间轴可直接用 `node assets/remotion/render.mjs TIMELINE.json PREVIEW_DIRECTORY --html-preview`。收到用户确认后，使用已审核的素材和时间轴进行正式渲染。底层 `render` 保持独立，调用方按本期设置选择是否执行前审。

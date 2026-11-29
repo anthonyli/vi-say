@@ -59,8 +59,8 @@
 
 ```sh
 node assets/remotion/render.mjs PROJECT/timeline.json OUTPUT/episode.mp4 --validate-only
-node assets/remotion/render.mjs PROJECT/timeline.json PROJECT/review-v1 --html-preview
-node assets/remotion/preview-server.mjs PROJECT/review-v1 8765
+node assets/remotion/render.mjs PROJECT/timeline.json PROJECT/review --html-preview
+node assets/remotion/preview-server.mjs PROJECT/review/v1 8765
 node assets/remotion/render.mjs PROJECT/timeline.json OUTPUT/episode.mp4
 ```
 

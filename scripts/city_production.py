@@ -1,0 +1,332 @@
+# Copyright 2026 Anthony Li
+# SPDX-License-Identifier: Apache-2.0
+"""City-series script additions and audio-led review assembly."""
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import wave
+
+from city_captions import export as export_captions
+from city_editorial import check_opening_invitation, script_coverage, story_review
+from render_captions import finite, validate_captions
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding='utf-8-sig'))
+
+
+def cue_ids(rows):
+    ids = {}
+    for i, row in enumerate(rows):
+        if 'id' in row:
+            key = row['id']
+            if not isinstance(key, str) or not key.strip() or key in ids:
+                raise ValueError(f'字幕 ID 无效或重复：{key}')
+            ids[key] = i
+    return ids
+
+
+def check_city_script(plan_file, draft_file):
+    rows = read_json(draft_file)['captions']
+    if not rows or any(not isinstance(c.get('text'), str) or not c['text'].strip() for c in rows):
+        raise ValueError('配音前需要有 id/text 的口播句子')
+    plan, ids = read_json(plan_file), cue_ids(rows)
+    coverage = script_coverage(plan, rows, ids)
+    shots = plan.get('shots', [])
+    boundary = shots[1].get('cue') if len(shots) > 1 else None
+    opening = rows[:ids[boundary]] if boundary in ids else rows
+    check_opening_invitation(plan, [row['text'] for row in opening])
+    return coverage
+
+
+def supplement(script, additions, output):
+    """Insert after exact body paragraphs, leaving every original byte in order."""
+    raw = script.read_bytes()
+    text = raw.decode('utf-8')
+    newline = '\r\n' if '\r\n' in text else '\n'
+    paragraphs = re.split(r'(\r?\n[ \t]*\r?\n(?:[ \t]*\r?\n)*)', text)
+    anchors = {}
+    for index in range(0, len(paragraphs), 2):
+        body = paragraphs[index].strip()
+        if body and not body.startswith('#'):
+            anchors.setdefault(body, []).append(index)
+    records = read_json(additions)
+    if not isinstance(records, list):
+        raise ValueError('补充清单应为数组')
+    insertions = {}
+    for row in records:
+        if not isinstance(row, dict) or row.get('kind') not in ('school', 'product'):
+            raise ValueError('补充类型应为 school 或 product')
+        anchor, content, source = [row.get(k) for k in ('after', 'text', 'source')]
+        if not all(isinstance(v, str) and v.strip() for v in (anchor, content, source)):
+            raise ValueError('每项都需要原段落、补充文字和取材出处')
+        positions = anchors.get(anchor.strip(), [])
+        if len(positions) != 1:
+            raise ValueError(f'原稿中需要唯一匹配的插入段落：{anchor}')
+        if content.strip().startswith('#') or len(content.strip().splitlines()) != 1:
+            raise ValueError('补充内容应为一段口播')
+        insertions.setdefault(positions[0], []).append(content.strip())
+    for index, values in insertions.items():
+        para = paragraphs[index]
+        body = para.rstrip('\r\n')
+        paragraphs[index] = body + (2 * newline) + (2 * newline).join(values) + para[len(body):]
+    result = ''.join(paragraphs).encode('utf-8')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        draft = Path(tmp)/'script.md'
+        draft.write_bytes(result)
+        os.link(draft, output)  # Publish the complete file without replacing another run.
+
+
+def has_area(feature):
+    geometry = feature.get('geometry') or {}
+    coords = geometry.get('coordinates') or []
+    if geometry.get('type') == 'Polygon':
+        coords = [coords]
+    elif geometry.get('type') != 'MultiPolygon':
+        return False
+    return any(polygon and len(polygon[0]) >= 4 for polygon in coords)
+
+
+def map_config(path):
+    settings = read_json(path)
+    history_path = path.parent / settings['footprints']
+    history = read_json(history_path)
+    current = settings['current']
+    seen = set()
+    series = []
+    for index, entry in enumerate(history):
+        if str(entry['id']) == str(current['id']):
+            history = history[:index]
+            break
+    for entry in [*history, current]:
+        cid = str(entry['id'])
+        coords = entry['coords']
+        if not isinstance(coords, list) or len(coords) != 2 or not (
+                -180 <= coords[0] <= 180 and -85 < coords[1] < 85):
+            raise ValueError(f'城市坐标无效：{cid}')
+        if cid in seen:
+            raise ValueError(f'足迹中城市重复：{cid}')
+        seen.add(cid)
+        series.append(dict(entry, id=cid))
+    country = read_json(path.parent / settings['country'])
+    districts = read_json(path.parent / settings['districts'])
+    province = str(settings['provinceId'])
+    if not districts['features'] or not any(str(f['properties'].get('adcode')) == province
+                                             for f in country['features']):
+        raise ValueError('地图缺少本期省份或区县轮廓')
+    places = [dict(p, offset=p.get('offset', [14, -14])) for p in settings.get('places', [])]
+    config = dict(series=series, currentId=str(current['id']), provinceId=province,
+                  country=country, districts=districts, places=places,
+                  attribution=settings.get('attribution', '行政区划示意'))
+    region_file = path.parent / settings['regions'] if settings.get('regions') else None
+    regions = read_json(region_file) if region_file else {'type': 'FeatureCollection', 'features': []}
+    if not isinstance(regions, dict) or not isinstance(regions.get('features'), list):
+        raise ValueError('regions 须为含地级市轮廓的 GeoJSON FeatureCollection')
+    historical = {s['id']: s['name'] for s in series[:-1]}
+    available = {str(f['properties'].get('adcode')) for f in country['features'] + regions['features']
+                 if has_area(f)}
+    missing = historical.keys() - available
+    # Keep series geometry next to the ledger so it survives individual episode archives.
+    companion = history_path.with_suffix('.geojson')
+    if missing and companion != history_path and companion.is_file():
+        collection = read_json(companion)
+        if not isinstance(collection, dict) or not isinstance(collection.get('features'), list):
+            raise ValueError(f'足迹市界文件缺少 features：{companion}')
+        for f in collection['features']:
+            cid = str(f['properties'].get('adcode'))
+            if cid in missing and has_area(f):
+                regions['features'].append(f)
+                missing.remove(cid)
+    if missing:
+        names = '、'.join(f'{name}（{cid}）' for cid, name in historical.items() if cid in missing)
+        raise ValueError(f'缺少历史足迹市界：{names}。请补入 {companion.name} 或地图 regions')
+    if region_file or regions['features']:
+        config['regions'] = regions
+    return config
+
+
+def pacing(shots):
+    """Measure authored runs on the playback clock, without prescribing a quota."""
+    runs = []
+    totals = {'school': 0.0, 'product': 0.0}
+    for shot in shots:
+        section, topic = shot['section'], shot['supplement']
+        if topic:
+            totals[topic] += shot['end'] - shot['start']
+        if runs and (section, topic) == (runs[-1]['section'], runs[-1]['supplement']):
+            runs[-1]['end'] = shot['end']
+        else:
+            runs.append(dict(section=section, supplement=topic, start=shot['start'], end=shot['end']))
+    return dict(duration=shots[-1]['end'], runs=runs,
+                supplement_seconds={topic: round(value, 3) for topic, value in totals.items()})
+
+
+def build_review(plan_file, output):
+    base = plan_file.resolve().parent
+    plan = read_json(plan_file)
+    audio = (base / plan['audio']).resolve()
+    with wave.open(str(audio)) as stream:
+        duration = stream.getnframes() / stream.getframerate()
+    aligned = read_json(base / plan['captions'])
+    if aligned.get('audio_sha256') and hashlib.sha256(audio.read_bytes()).hexdigest() != aligned['audio_sha256']:
+        raise ValueError('字幕绑定的音轨与本次旁白不同')
+    captions = validate_captions(dict(aligned, duration=duration, bilingual=True))
+    indices = cue_ids(aligned['captions'])
+    cue_starts = {key: captions[i]['start'] for key, i in indices.items()}
+    assets = {audio: 'narration.wav'}
+    shots = []
+    seen_places = []
+    section = ''
+    if plan.get('route3d') and len(plan['shots']) < 2:
+        raise ValueError('三维路线需要全国开场后的实际镜头')
+    if not plan['shots'] or plan['shots'][0].get('map') != 'intro':
+        raise ValueError('城市系列第 0 秒的首镜必须是全国地图拉近动画（map: intro）')
+    if not plan.get('map'):
+        raise ValueError('全国地图开场缺少本期地图配置（map）')
+    config = map_config(base / plan['map'])
+    catalog = read_json(ROOT/'assets/remotion/gl-transitions.json')
+    shaders = {preset['name']: preset for preset in catalog['transitions']}
+    basic = ('feather', 'cut', 'door', 'dissolve', 'converge', 'slide', 'radial', 'wipe', 'flip')
+    for entry in plan['shots']:
+        kinds = [k for k in ('image', 'video', 'map') if k in entry]
+        if len(kinds) != 1:
+            raise ValueError('每个镜头选择一种画面：image、video 或 map')
+        if 'cue' in entry and 'start' in entry:
+            raise ValueError('镜头只能使用一个时间锚点')
+        start = cue_starts[entry['cue']] if 'cue' in entry else finite(entry['start'], 'shot start')
+        if (not shots and start != 0) or (shots and start <= shots[-1]['start']) or start >= duration:
+            raise ValueError('分镜须从 0 开始并依旁白时间递增')
+        kind = kinds[0]
+        shot = dict(start=start, kind=kind, label=entry.get('label',''), credit=entry.get('credit',''))
+        section = entry.get('section', section)
+        shot['section'] = section
+        shot['supplement'] = entry.get('supplement')
+        if shot['supplement'] not in (None, 'school', 'product'):
+            raise ValueError('补充镜头的标记可选 school 或 product')
+        shot['transition'] = entry.get('transition')
+        if shot['transition'] is not None and shot['transition'] not in (*basic, *shaders):
+            raise ValueError(f"未知城市镜头转场：{shot['transition']}，可用名称见转场目录")
+        if kind == 'map':
+            if entry[kind] not in ('intro','local'):
+                raise ValueError('地图镜头应使用 intro 或 local')
+            focus = entry.get('focus')
+            arrivals = {}
+            if focus:
+                if focus not in [p['name'] for p in config['places']]:
+                    raise ValueError(f'当地地图未配置该地点：{focus}')
+                if focus not in seen_places:
+                    seen_places.append(focus)
+                    arrivals[focus] = 0
+            shot['map'] = dict(mode=entry[kind], focus=focus, visible=seen_places.copy(), arrivals=arrivals)
+        else:
+            src = (base / entry[kind]).resolve(strict=True)
+            if src not in assets:
+                assets[src] = f'{len(assets):04d}{src.suffix.lower()}'
+            shot['file'] = assets[src]
+            shot['offset'] = finite(entry.get('offset', 0), 'video offset')
+            shot['fit'] = entry.get('fit','cover')
+            if shot['fit'] not in ('cover','contain'):
+                raise ValueError('镜头 fit 须为 cover 或 contain')
+        shots.append(shot)
+    for index, shot in enumerate(shots):
+        shot['end'] = shots[index+1]['start'] if index+1 < len(shots) else duration
+    fps = plan.get('fps', 60)
+    if type(fps) is not int or fps <= 0:
+        raise ValueError('fps 须为正整数')
+    for interval in [*shots, *captions]:
+        if math.ceil(interval['start'] * fps) >= math.ceil(interval['end'] * fps):
+            raise ValueError(f"时间段内没有可显示的帧：{interval['start']}–{interval['end']} 秒")
+    reveals, credits, report = story_review(plan, captions, indices, shots, audio, duration, aligned.get('characters'))
+    if report['scope'] == 'full' and (not aligned.get('audio_sha256') or not plan.get('terms')):
+        raise ValueError('完整城市片须绑定最终 WAV 的 audio_sha256，并用 terms 登记整句试听的专名')
+    # Reserve stronger changes for chapter boundaries. Preserve explicit choices.
+    entrances = ('radial', 'wipe', 'slide', 'dissolve', 'door')
+    chapters = ('gl:CircleIris', 'gl:CrossWarp', 'gl:WindowSlices', 'gl:Fade')
+    junction = chapter = 0
+    for i, shot in enumerate(shots):
+        previous = shots[i-1] if i else None
+        if shot['kind'] == 'image':
+            shot['pictureEffect'] = 'pan-in' if i % 2 else 'pan-out'
+        if previous and 'image' in (previous['kind'], shot['kind']):
+            if shot['transition'] == 'cut' and previous.get('file') != shot.get('file'):
+                raise ValueError(f"不同图片或素材的接点不能硬切：{shot['start']} 秒")
+            if shot['transition'] is None:
+                shot['transition'] = ('dissolve','feather')[i % 2]
+        if shot['transition'] is not None:
+            continue
+        if not previous or (shot.get('file') and shot.get('file') == previous.get('file')):
+            shot['transition'] = 'cut'
+        elif shot['section'] and shot['section'] != previous['section']:
+            shot['transition'] = chapters[chapter % len(chapters)]
+            chapter += 1
+        else:
+            shot['transition'] = entrances[junction % len(entrances)]
+            junction += 1
+    model = None
+    if plan.get('route3d'):
+        from city_route import load_route
+        model, texture = load_route(base, plan['route3d'], shots, cue_starts, fps)
+        arrivals = {stop['start'] for stop in model['stops']}
+        for i, (shot, entry) in enumerate(zip(shots[1:], plan['shots'][1:])):
+            effect = entry.get('transition')
+            if effect not in (None, 'dissolve', 'feather') and shot['start'] not in arrivals:
+                raise ValueError(f"三维同站换镜支持 dissolve 或 feather：{shot['start']} 秒")
+            shot['photoTransition'] = shot['transition'] = (
+                effect if effect in ('dissolve','feather') else ('dissolve','feather')[i % 2])
+
+    transitions = [s['transition'] for s in shots[1:]]
+    if report['scope'] == 'full' and len(transitions) >= 3 and len(set(transitions)) == 1:
+        raise ValueError('完整城市片的接点只用了一种转场；按镜头关系调整')
+    report['transitions'] = dict.fromkeys(transitions, 0)
+    for name in transitions:
+        report['transitions'][name] += 1
+    if credits:
+        shots[-1]['end'] = max(shots[-1]['end'], credits['start'])
+        if model:
+            model['stops'][-1]['end'] = credits['start']
+        duration = credits['end']
+    doc = dict(reveals=reveals, credits=credits, title=plan['title'], fps=fps, duration=duration, shots=shots, captions=captions, map=config)
+    if plan.get('caption_mode') == 'spoken':
+        if not aligned.get('audio_sha256') or not aligned.get('characters'):
+            raise ValueError('随口播字幕需要与最终 WAV 绑定的对齐字表')
+        doc['alignedCharacters'] = aligned['characters']
+    output = output.resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix='.city-review-') as tmp:
+        tmp = Path(tmp)
+        data = tmp/'build.json'
+        media = [[str(p), name] for p,name in assets.items()]
+        if model:
+            doc['routeStops'] = model['stops']
+            media.append([str(texture), 'terrain-texture'])
+        data.write_text(json.dumps(dict(doc=doc, assets=media, model=model),
+                                   ensure_ascii=False), encoding='utf-8')
+        ready = tmp/'review'
+        subprocess.run(['node', str(ROOT/'assets/city-story/build-review.mjs'), str(data), str(ready)], check=True)
+        export_captions(aligned, ready, ready/'media/narration.wav', plan.get('terms', []))
+        (ready/'城市前审核对.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        sources = [f"{s['label']}　{s['credit']}".strip() for s in shots if s['credit']]
+        sources += [f"{topic}　{row['source']}" for topic, row in report['coverage'].items()]
+        sources += [f"{name}　{shaders[name]['author']}　{shaders[name]['license']}　{shaders[name]['preview']}"
+                    for name in dict.fromkeys(transitions) if name in shaders]
+        for f in config.get('regions', {}).get('features', []):
+            prop = f['properties']
+            if prop.get('source'):
+                sources.append(f"市界　{prop.get('name', prop.get('adcode'))}　{prop['source']}")
+        if model:
+            sources.append(model['attribution'])
+        if config['attribution']:
+            sources.append(config['attribution'])
+        (ready/'素材与资料来源.txt').write_text('\n'.join(dict.fromkeys(sources)) + '\n', encoding='utf-8')
+        if any(s['section'] or s['supplement'] for s in shots):
+            (ready/'镜头节奏.json').write_text(json.dumps(pacing(shots), ensure_ascii=False, indent=2), encoding='utf-8')
+        from preview_versions import publish
+        return publish(ready, output)

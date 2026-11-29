@@ -14,7 +14,7 @@ import {GL_TRANSITIONS} from './gl-transitions.mjs';
 import {createRequire} from 'node:module';
 import {captionText} from './effects/captions.mjs';
 import {inspectAudioReview, audioRenderDecision} from './audio-review.mjs';
-import {buildHtmlPreview} from './html-preview.mjs';
+import {versionPreview} from './version-preview.mjs';
 import {mapPodcastAssets, podcastCaptionOptions, podcastStillPoints, validatePodcast} from './podcast-contract.mjs';
 import {validatePodcastMedia} from './podcast-media.mjs';
 
@@ -172,7 +172,7 @@ async function main() {
   }
   if (mode === 'html-preview') {
     const runtime = await runtimeForTask();
-    console.log(await buildHtmlPreview(doc, assets, target, runtime));
+    console.log(await versionPreview(doc, assets, target, runtime));
     return;
   }
   if (mode === 'render') {

@@ -273,6 +273,26 @@ def main():
         from archive_project import main as archive_main
         return archive_main(sys.argv[2:], prog=f'{Path(sys.argv[0]).name} archive')
     ap=argparse.ArgumentParser(description=__doc__);sub=ap.add_subparsers(dest='command',required=True)
+    a = sub.add_parser('publish-preview', help='Publish a finished custom offline HTML preview as the next shared version')
+    a.add_argument('ready', type=Path)
+    a.add_argument('--output-dir', type=Path, required=True)
+    a = sub.add_parser('city-render', help='Render one full film from a numbered city review')
+    a.add_argument('version', type=Path)
+    a.add_argument('--output-dir', type=Path, required=True)
+    a = sub.add_parser('city-poster', help='Prepare and record an ImageGen prompt with local landmark references')
+    a.add_argument('project', type=Path)
+    a.add_argument('brief', type=Path)
+    a.add_argument('--ratio', choices=['16x9','4x3','3x4'], required=True)
+    a = sub.add_parser('city-supplement', help='Insert sourced school or product details into an existing city script')
+    a.add_argument('script', type=Path)
+    a.add_argument('additions', type=Path)
+    a.add_argument('--output', type=Path, required=True)
+    a = sub.add_parser('city-check-script', help='Verify city coverage in the draft before recording')
+    a.add_argument('plan', type=Path)
+    a.add_argument('draft', type=Path, help='JSON with captions containing id and text')
+    a = sub.add_parser('city-review', help='Build an audible bilingual city preview from the final WAV and storyboard')
+    a.add_argument('plan', type=Path)
+    a.add_argument('--output-dir', type=Path, required=True)
     a=sub.add_parser('init');a.add_argument('directory',type=Path);a.add_argument('--title',required=True);a.add_argument('--subtitle',required=True);a.add_argument('--series',default='小龙实战');a.add_argument('--preset',choices=PRESETS,default='comic');a.add_argument('--template',choices=TEMPLATES,default='story')
     a.add_argument('--prompt-file', type=Path, help='Save the original UTF-8 production brief in the new project')
     for name in ['covers','compile','render']:
@@ -301,6 +321,29 @@ def main():
     sub.add_parser('archive',help='Archive deliverables from a reusable manifest; see archive --help')
     a=sub.add_parser('catalog',help='List implemented effects, parameters and validated templates');a.add_argument('--json',action='store_true')
     args=ap.parse_args()
+    if args.command == 'city-supplement':
+        from city_production import supplement
+        supplement(args.script, args.additions, args.output)
+        return
+    if args.command == 'city-check-script':
+        from city_production import check_city_script
+        print(json.dumps(check_city_script(args.plan, args.draft), ensure_ascii=False, indent=2))
+        return
+    if args.command == 'publish-preview':
+        from preview_versions import publish
+        print(publish(args.ready, args.output_dir))
+        return
+    if args.command == 'city-render':
+        subprocess.run(['node',str(ROOT/'assets/city-story/render-city.mjs'),str(args.version),str(args.output_dir)],check=True)
+        return
+    if args.command == 'city-poster':
+        from city_poster import prepare as city_poster
+        print(json.dumps(city_poster(args.project, args.brief, args.ratio), ensure_ascii=False))
+        return
+    if args.command == 'city-review':
+        from city_production import build_review
+        print(build_review(args.plan, args.output_dir))
+        return
     if args.command=='catalog':
         return subprocess.run(['node',str(ROOT/'assets/remotion/effects/catalog.mjs')]+(['--json'] if args.json else []),check=True)
     if args.command=='init':return init(args.directory,args.title,args.subtitle,args.series,args.preset,args.template,args.prompt_file)
@@ -313,15 +356,21 @@ def main():
     if args.command in ('preview-html', 'review'):
         from tempfile import TemporaryDirectory
         renderer = ROOT/'assets/remotion/render.mjs'
+        from preview_versions import publish
         with TemporaryDirectory(prefix='vi-say-preview-') as temp:
+            ready = Path(temp) / 'review'
             timeline = compile_project(base, doc, Path(temp) / 'stage',
                                        audio=args.audio, preview=args.audio is None, html_preview=True)
-            subprocess.run(['node', str(renderer), str(timeline), str(out), '--html-preview'], check=True)
+            subprocess.run(['node', str(renderer), str(timeline), str(ready), '--html-preview'], check=True,
+                           env={**os.environ, 'VI_SAY_PREVIEW_STAGING':'1'})
             if args.command == 'review':
                 from review_pack import build
-                report = build(timeline, out, renderer)
+                report = build(timeline, ready, renderer)
                 for finding in report['findings']:
                     print(f'self-check [{finding["check"]}] {finding["message"]}', file=sys.stderr)
+            out = publish(ready, out).parent
+            print(out/'index.html')
+            if args.command == 'review':
                 print(out/'self-check/scenes.jpg')
                 print(out/'self-check/transitions.jpg')
         if args.serve:

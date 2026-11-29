@@ -1,0 +1,136 @@
+// Copyright 2026 Anthony Li. SPDX-License-Identifier: Apache-2.0
+import React, {useLayoutEffect, useRef} from 'react';
+import {AbsoluteFill, Freeze, Html5Audio, Html5Video, Img, OffthreadVideo, Sequence,
+  staticFile, useCurrentFrame, useRemotionEnvironment} from 'remotion';
+import {captionAtTime} from '../remotion/effects/captions.mjs';
+import {transitionStyle} from '../remotion/cartoon-motion.mjs';
+import {glTransitionPreset} from '../remotion/gl-transitions.mjs';
+import GLScenePair from '../remotion/src/gl-transition.jsx';
+import './city-map.js';
+import {CityRoute} from './route-bubble.jsx';
+import {routeInk} from './route-palette.js';
+globalThis.viSayRouteInk = routeInk;
+
+const full = {width:'100%',height:'100%',display:'block'};
+const shadow = '0 1px 4px #111';
+function media(name, rendering) {
+  return rendering ? staticFile('media/'+name) : new URL('media/'+name, window.location.href).href;
+}
+function CityMap({config, shot, elapsed}) {
+  const canvas = useRef(null), draw = useRef(null);
+  useLayoutEffect(() => { draw.current = globalThis.createCityMap(canvas.current, {...config, attribution:''}); }, [config]);
+  useLayoutEffect(() => { draw.current({...shot.map, time:elapsed, duration:shot.end-shot.start}); }, [elapsed, shot]);
+  return <canvas ref={canvas} width={1280} height={720} style={full}/>;
+}
+function Shot({shot, map, fps, hideLabel=false}) {
+  const elapsed = useCurrentFrame()/fps;
+  const {isRendering} = useRemotionEnvironment();
+  const Video = isRendering ? OffthreadVideo : Html5Video;
+  const style = {...full, objectFit:shot.fit};
+  const fraction=Math.min(1,Math.max(0,elapsed/(shot.end-shot.start)));
+  const travel=shot.pictureEffect==='pan-in'?fraction:1-fraction;
+  const motion=shot.fit==='cover'
+    ? 'scale('+(1.035+.055*travel)+') translateX('+((travel-.5)*1.8)+'%)'
+    : 'translateX('+((travel-.5)*1.6)+'%) scale('+(.935+.045*travel)+')';
+  return <AbsoluteFill style={{background:'#102020',overflow:'hidden'}}>
+    {shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={elapsed}/> :
+      shot.kind === 'video' ? <Video muted {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={style}/> :
+      <Img data-photo-motion={shot.pictureEffect} src={media(shot.file,isRendering)} style={{...style,transform:motion}}/>}
+    {!hideLabel && <div style={{position:'absolute',top:34,left:46,fontSize:25,textShadow:shadow}}>{shot.label}</div>}
+  </AbsoluteFill>;
+}
+
+function Junction({shot, prior, map, fps}) {
+  const frame = useCurrentFrame();
+  const {isRendering} = useRemotionEnvironment();
+  const after = <Shot shot={shot} map={map} fps={fps}/>;
+  const frames = shot.transitionFrames ?? Math.min(Math.ceil(shot.end*fps)-Math.ceil(shot.start*fps),
+    Math.max(1,Math.round((shot.transition==='door' ? .46 : .65)*fps)));
+  if (!prior || shot.transition==='cut' || frame>=frames) return after;
+  if (shot.transitionClip) {
+    const Video = isRendering ? OffthreadVideo : Html5Video;
+    return <Video data-city-transition-clip={shot.transitionClip} muted src={media(shot.transitionClip,isRendering)} style={full}/>;
+  }
+  const last = Math.ceil(prior.end*fps)-Math.ceil(prior.start*fps)-1;
+  const before = <Freeze frame={last}><Shot shot={prior} map={map} fps={fps}/></Freeze>;
+  if (glTransitionPreset(shot.transition)) {
+    return <GLScenePair before={before} after={after} frames={frames} name={shot.transition}/>;
+  }
+  const progress = frame / Math.max(1,frames-1);
+  let effect;
+  if (shot.transition==='door') effect = {clipPath:'inset(0 '+(50*(1-progress))+'%)'};
+  else if (shot.transition==='dissolve') effect = {opacity:progress};
+  else effect = transitionStyle(shot.transition,progress);
+  return <><AbsoluteFill data-city-before="">{before}</AbsoluteFill><AbsoluteFill data-city-effect={shot.transition} style={effect}>{after}</AbsoluteFill></>;
+}
+
+// Key layers by shot for their entire lifetime, including the preload and outgoing frames.
+function SceneTrack({shots,index,map,fps,frame}) {
+  return shots.map((shot,k)=>{
+    const from=Math.ceil(shot.start*fps), end=Math.ceil(shot.end*fps);
+    const next=shots[k+1];
+    const soft=s=>s && ['dissolve','feather'].includes(s.transition);
+    const span=s=>Math.min(Math.max(2,Math.round(.9*fps)),Math.ceil(s.end*fps)-Math.ceil(s.start*fps));
+    const incoming=k===index, outgoing=k===index-1 && soft(next) && frame<end+span(next);
+    const preload=k===index+1 && from-frame<=fps;
+    if(!incoming && !outgoing && !preload)return null;
+    const t=Math.min(1,Math.max(0,(frame-from)/Math.max(1,span(shot)-1)));
+    const progress=t*t*(3-2*t), edge=-30+160*progress;
+    const mask='linear-gradient(to right,black '+(edge-30)+'%,transparent '+(edge+30)+'%)';
+    const style=preload?{opacity:0}:incoming && k && soft(shot) && progress<1
+      ? shot.transition==='feather'?{maskImage:mask}:{opacity:progress}:{};
+    return <Sequence key={k} from={from} premountFor={fps}>
+      <AbsoluteFill style={style} data-city-layer={k} data-blend={incoming && soft(shot)?progress:undefined}>
+        {soft(shot)||outgoing||preload||!k||shot.transition==='cut'
+          ? <Freeze active={outgoing && shot.kind==='video'} frame={end-from-1}><Shot shot={shot} map={map} fps={fps}/></Freeze>
+          : <Junction shot={shot} prior={shots[k-1]} map={map} fps={fps}/>}
+      </AbsoluteFill>
+    </Sequence>;
+  });
+}
+
+function CityFilm({shots, captions, map, fps, routeStops, reveals=[], credits, imagesOnly=false}) {
+  const frame = useCurrentFrame(), time = frame/fps;
+  const {isRendering} = useRemotionEnvironment();
+  const index = shots.findIndex(s => frame < Math.ceil(s.end*fps));
+  const shot = shots[index];
+  const onRoute = !!(shot && routeStops?.length && time >= routeStops[0].start);
+  const cue = captionAtTime(captions,time);
+  const group = reveals.find(g => time>=g.start && time<g.end);
+  const showCredits = !imagesOnly && credits && time>=credits.start;
+  return <AbsoluteFill style={{background:'#102020',color:'white',overflow:'hidden',fontFamily:'system-ui,sans-serif'}}>
+    {!imagesOnly && <Html5Audio src={media('narration.wav',isRendering)}/>}
+    {onRoute && !showCredits && <CityRoute time={time} stops={routeStops} fps={fps} shot={shot} prior={shots[index-1]} shots={shots} index={index} rendering={isRendering} media={media} Shot={Shot} map={map}/>}
+    {shot && !onRoute && !showCredits && <SceneTrack shots={shots} index={index} frame={frame} map={map} fps={fps}/>}
+    {!imagesOnly && group?.style === 'place-name' && !showCredits && <>
+      {shot.kind !== 'map' && <AbsoluteFill style={{background:'linear-gradient(90deg,rgba(25,17,11,.68),transparent 62%)'}}/>}
+      <div data-city-reveal="" style={{position:'absolute',...(shot.kind === 'map' ? {right:72,bottom:150,textAlign:'right'} : {left:76,top:222}),
+        color:'#fff9ef',textShadow:'0 2px 6px #261b16, 0 1px 2px #221b16'}}>
+        <div style={{fontSize:25,fontWeight:600,letterSpacing:2}}>{group.title}</div>
+        <div style={{fontFamily:'"Songti SC","Noto Serif CJK SC",serif',fontSize:62,lineHeight:1.45,fontWeight:700}}>
+          {group.items.filter(item => time >= item.at).at(-1)?.text}
+        </div>
+      </div>
+    </>}
+    {!imagesOnly && group && group.style !== 'place-name' && !showCredits && <div data-city-reveal="" style={{position:'absolute',left:46,top:90,maxWidth:'90%',
+      padding:'18px 30px',background:'rgba(15,40,40,.91)',fontSize:32}}>
+      <div style={{color:'#ecd5a7',fontSize:23}}>{group.title}</div>
+      {group.items.filter(item => time>=item.at).slice(-4).map(item => <div key={item.at}>{item.text}</div>)}
+    </div>}
+    {!imagesOnly && cue && <div data-caption="" style={{position:'absolute',left:48,right:48,bottom:28,textAlign:'center',
+      paintOrder:'stroke fill',WebkitTextStroke:'2.6px #142020',textShadow:shadow,fontWeight:650}}>
+      <div lang="zh-CN" style={{fontSize:33,lineHeight:1.35}}>{cue.spokenWords
+        ? cue.spokenWords.map((word,i) => <span key={i} style={{visibility:time>=word.at?'visible':'hidden'}}>{word.text}</span>)
+        : cue.text}</div>
+      <div lang="en" style={{fontSize:24,lineHeight:1.25}}>{cue.en}</div>
+    </div>}
+    {showCredits && <AbsoluteFill data-city-credits="" style={{justifyContent:'center',padding:'0 90px',boxSizing:'border-box'}}>
+      <h2 style={{fontSize:44,color:'#ecd5a7'}}>素材出处</h2>
+      {credits.lines.map((line,i) => <div key={i} style={{fontSize:29,lineHeight:1.55}}>{line}</div>)}
+    </AbsoluteFill>}
+  </AbsoluteFill>;
+}
+export default function content({props}) {
+  return {component:CityFilm,inputProps:props,captions:props.captions,title:props.title,
+    meta:{width:1280,height:720,fps:props.fps,durationInFrames:Math.ceil(props.duration*props.fps)}};
+}

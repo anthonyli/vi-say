@@ -6,7 +6,7 @@ import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {loadRuntime} from './runtime.mjs';
-import {buildHtmlPreview} from './html-preview.mjs';
+import {versionPreview} from './version-preview.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url));
 const [input,output,...flags]=process.argv.slice(2);
 if(!input||!output)throw new Error('Usage: render-recorded.mjs TIMELINE OUTPUT [--still=FRAME | --validate-only | --html-preview]');
@@ -29,10 +29,10 @@ for(const asset of new Set([props.video,props.audio,props.cover?.image].filter(B
 const inspected=await fs.readFile(path.resolve(path.dirname(timeline),props.audioFile));
 if(!inspected.equals(await fs.readFile(path.resolve(publicDir,props.audio))))throw new Error('Rendered and checked audio differ');
 if(flags.includes('--validate-only')){process.stdout.write(audit.stdout);process.exit(0);}
-try{await fs.access(destination);throw new Error('Refusing to overwrite output');}catch(e){if(e.code!=='ENOENT')throw e;}
+if(!htmlPreview)try{await fs.access(destination);throw new Error('Refusing to overwrite output');}catch(e){if(e.code!=='ENOENT')throw e;}
 const runtime=await loadRuntime();
 if(htmlPreview){
- console.log(await buildHtmlPreview(props,assets,destination,runtime,{recorded:true}));
+ console.log(await versionPreview(props,assets,destination,runtime,{recorded:true}));
  process.exit(0);
 }
 const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'vi-say-recorded-'));

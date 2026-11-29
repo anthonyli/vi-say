@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
+    {{CITY}} · 城市全景
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #15282b;
+      color: #f1f4e8;
+      font:
+        16px/1.5 'PingFang SC',
+        system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1450px;
+      margin: auto;
+      padding: 18px clamp(12px, 3vw, 44px);
+    }
+    header,
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font:
+        600 30px 'Songti SC',
+        serif;
+      margin: 8px 0 14px;
+    }
+    a {
+      color: #a2e2d8;
+    }
+    button,
+    select {
+      padding: 7px 13px;
+      background: #234246;
+      color: #eff8ef;
+      border: 1px solid #63847e;
+      border-radius: 6px;
+      font: inherit;
+      cursor: pointer;
+    }
+    .controls {
+      justify-content: flex-start;
+      margin: 14px 0;
+    }
+    .view {
+      aspect-ratio: 16/9;
+      border-radius: 9px;
+      overflow: hidden;
+      background: #cbd9d1;
+      touch-action: none;
+      cursor: grab;
+    }
+    .view canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    small {
+      color: #bfd0c8;
+    }
+    .view:active {
+      cursor: grabbing;
+    }
+    button:focus-visible,
+    select:focus-visible,
+    .view:focus-visible {
+      outline: 3px solid #8af1e3;
+      outline-offset: 2px;
+    }
+  </style>
+  <main>
+    <header>
+      <h1>{{CITY}} · 城市全景</h1>
+      <a href="./index.html">返回有声预览</a>
+    </header>
+    <div class="view" tabindex="0" aria-label="{{CITY}}三维地图，方向键旋转，加减键缩放">
+      正在加载三维模型…
+    </div>
+    <div class="controls">
+      <label
+        >地点
+        <select id="station">
+          <option value="-1">全程路线</option>
+        </select></label
+      ><button id="out">缩小</button><button id="in">放大</button><button id="reset">回到全景</button
+      ><small>点击地名查看近景，拖动旋转，Shift＋拖动平移，滚轮缩放</small>
+    </div>
+    <small>{{CREDIT}}　建筑高度与地形起伏为示意。</small>
+  </main>
+  <script src="./media/texture.js"></script>
+  <script src="./media/model-data.js"></script>
+  <script src="./media/panorama.js"></script>
+  <script>
+    const view = document.querySelector('.view'),
+      selector = document.querySelector('#station'),
+      info = window.viewInfo;
+    let i = -1,
+      bearing = 0,
+      tilt = 1.03,
+      distance = info.overviewRange,
+      point = null,
+      down = null,
+      frame = 0,
+      panX = 0,
+      panZ = 0;
+    function draw() {
+      frame = 0;
+      if (!window.ready()) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
+      view.replaceChildren(window.panorama(i, bearing, tilt, distance, panX, panZ));
+      view.dataset.station = i;
+      view.dataset.range = distance.toFixed(1);
+    }
+    function update() {
+      if (!frame) frame = requestAnimationFrame(draw);
+    }
+    function select(value) {
+      i = Number(value);
+      selector.value = String(i);
+      panX = 0;
+      panZ = 0;
+      bearing = i < 0 ? 0 : 0.46;
+      tilt = i === -1 ? 1.03 : 0.69;
+      distance = i === -1 ? info.overviewRange : i < -1 ? 68 : info.stops[i].range;
+      update();
+    }
+    info.stops.forEach((s, k) => {
+      selector.add(new Option(s.label, k));
+    });
+    const buildings = document.createElement('optgroup');
+    buildings.label = '特色建筑';
+    info.landmarks.forEach((name, k) => buildings.append(new Option(name, -2 - k)));
+    selector.append(buildings);
+    selector.onchange = () => select(selector.value);
+    document.querySelector('#reset').onclick = () => select(-1);
+    function zoom(f) {
+      distance = Math.max(23, Math.min(info.overviewRange * 2.2, distance * f));
+      update();
+    }
+    document.querySelector('#in').onclick = () => zoom(0.72);
+    document.querySelector('#out').onclick = () => zoom(1.4);
+    view.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        zoom(Math.exp(Math.max(-0.75, Math.min(0.75, e.deltaY * 0.0013))));
+      },
+      { passive: false },
+    );
+    view.oncontextmenu = (e) => e.preventDefault();
+    view.onpointerdown = (e) => {
+      down = point = [e.clientX, e.clientY];
+      view.setPointerCapture(e.pointerId);
+    };
+    view.onpointermove = (e) => {
+      if (!point) return;
+      if (e.shiftKey || e.buttons === 2) {
+        const sx = ((point[0] - e.clientX) * distance) / view.clientWidth,
+          sz = ((point[1] - e.clientY) * distance) / view.clientHeight;
+        panX += sx * Math.cos(bearing) + sz * Math.sin(bearing);
+        panZ += -sx * Math.sin(bearing) + sz * Math.cos(bearing);
+      } else {
+        bearing += (point[0] - e.clientX) * 0.007;
+        tilt = Math.max(0.21, Math.min(1.49, tilt + (e.clientY - point[1]) * 0.005));
+      }
+      point = [e.clientX, e.clientY];
+      update();
+    };
+    view.onpointercancel = () => {
+      down = point = null;
+    };
+    view.onpointerup = (e) => {
+      if (
+        down &&
+        Math.hypot(down[0] - e.clientX, down[1] - e.clientY) < 4 &&
+        !e.shiftKey &&
+        e.button === 0
+      ) {
+        const box = view.getBoundingClientRect(),
+          x = ((e.clientX - box.left) / box.width) * 1280,
+          y = ((e.clientY - box.top) / box.height) * 720;
+        const hit = window.mapHits?.find(
+          (h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h,
+        );
+        if (hit) select(hit.target);
+      }
+      down = point = null;
+    };
+    view.onkeydown = (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', 'Home'].includes(e.key))
+        return;
+      e.preventDefault();
+      if (e.key === 'Home') select(-1);
+      else if (e.key === '+' || e.key === '=') zoom(0.8);
+      else if (e.key === '-') zoom(1.2);
+      else {
+        bearing += e.key === 'ArrowLeft' ? -0.18 : e.key === 'ArrowRight' ? 0.18 : 0;
+        tilt = Math.max(
+          0.21,
+          Math.min(1.49, tilt + (e.key === 'ArrowUp' ? 0.09 : e.key === 'ArrowDown' ? -0.09 : 0)),
+        );
+        update();
+      }
+    };
+    update();
+  </script>
+</html>
