@@ -9,7 +9,6 @@ import argparse
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version as package_version
-import hashlib
 import json
 import math
 import os
@@ -20,6 +19,7 @@ import tempfile
 import traceback
 import wave
 
+from prompt_store import record_voice_input
 from audit_speech_pauses import audit as audit_speech_pauses
 from voice_consistency import (file_digest, join_pcm, reference_identity, semantic_segments,
                                set_generation_seed, validate_lock)
@@ -152,7 +152,8 @@ def prepare_plan(config_path, text_path, output_path, *, language="Chinese", max
     wav_info(reference)
     reference_text_path = local_path(config.get("reference_text_file"), base, "reference_text_file")
     reference_text = read_text(reference_text_path, "reference transcription")
-    text = read_text(Path(text_path).resolve(), "narration text")
+    from pronunciation import spoken_years
+    text = spoken_years(read_text(Path(text_path).resolve(), "narration text"))
     sources = (config_source, model, reference)
     output = require_generated_path(output_path, sources=sources)
     if output.suffix.lower() != ".wav":
@@ -342,6 +343,7 @@ def synthesize(plan):
                         set_generation_seed(plan.engine, plan.seed)
                         segment = Path(temporary) / f'part-{index + 1:03}.wav'
                         cap = min(plan.max_tokens, max(256, len(text) * 6)) if plan.mode == 'anchored' else plan.max_tokens
+                        text_hash = record_voice_input(plan.output, text, plan.engine, index + 1)
                         generate_audio(model=model, text=text,
                                        ref_audio=str(plan.reference_audio), ref_text=plan.reference_text,
                                        lang_code=plan.language, max_tokens=cap,
@@ -354,7 +356,7 @@ def synthesize(plan):
                         wav_info(segment)
                         print(f'VOICE_SEGMENT {index + 1}/{len(parts)} DONE', flush=True)
                         sources.append(segment)
-                        segment_details.append({'index': index + 1, 'text_sha256': hashlib.sha256(text.encode()).hexdigest(),
+                        segment_details.append({'index': index + 1, 'text_sha256': text_hash,
                                                 'max_tokens': cap, 'seed': plan.seed})
                     ranges = join_pcm(sources, generated)
                     check_source_identity(plan)

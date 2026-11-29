@@ -293,6 +293,11 @@ class LocalVoiceTests(unittest.TestCase):
                 patch.object(voice, 'set_generation_seed') as seed:
             result = voice.synthesize(self.plan())
         self.assertEqual(len(calls), 3)
+        folder = self.output.parent / '提示词'
+        recorded = json.loads((folder / '调用记录.json').read_text())['calls']
+        self.assertEqual([r['sha256'] for r in recorded], [s['text_sha256'] for s in result['segments']])
+        self.assertEqual([(folder / (r['sha256'] + '.txt')).read_text() for r in recorded],
+                         [call['text'] for call in calls])
         self.assertEqual(seed.call_args_list, [unittest.mock.call('mlx', 42)] * 3)
         for call in calls:
             self.assertEqual(call['ref_audio'], str((self.voice_dir / 'reference.wav').resolve()))

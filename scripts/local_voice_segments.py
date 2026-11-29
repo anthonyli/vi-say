@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import tempfile
 import time
+from prompt_store import record_voice_input
 from local_voice import prepare_plan, load_cpu_backend, wav_info
 
 
@@ -61,12 +62,13 @@ def main():
             start = time.monotonic(); print(f'START segment {i}/{len(parts)} cap={cap}', flush=True)
             # Preserve official model sampling defaults. Greedy long-form generation
             # showed pathological wall time in the cloud experiment.
+            text_hash = record_voice_input(output, text, plan.engine, i)
             wavs, rate = model.generate_voice_clone(text=text, language=plan.language,
                 voice_clone_prompt=prompt, max_new_tokens=cap)
             with tempfile.TemporaryDirectory(prefix='.segment-', dir=dest) as tmp:
                 temp = Path(tmp) / 'audio.wav'; sf.write(temp, wavs[0], rate, subtype='PCM_16')
                 info = wav_info(temp); os.link(temp, output)
-            report = {'fingerprint': sig, 'segment': i, 'max_new_tokens': cap,
+            report = {'fingerprint': sig, 'text_sha256': text_hash, 'segment': i, 'max_new_tokens': cap,
                 'elapsed_seconds': time.monotonic()-start, **info,
                 'quality_assessed': False, 'asr_and_listening_required': True}
             with meta.open('x', encoding='utf-8') as f: json.dump(report, f, indent=2)

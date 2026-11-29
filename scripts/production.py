@@ -63,10 +63,16 @@ def project(path):
     return path.parent,doc
 
 
-def init(dest, title, subtitle, label, preset='comic', template='story'):
+def init(dest, title, subtitle, label, preset='comic', template='story', prompt_file=None):
     if preset not in PRESETS or template not in TEMPLATES:
         raise ValueError(f'Choose preset {PRESETS} and template {TEMPLATES}')
+    from prompt_store import check_text, save_prompt
+    if prompt_file is not None:
+        brief = Path(prompt_file).read_bytes().decode('utf-8')
+        check_text(brief)
     dest=Path(dest);dest.mkdir(parents=True,exist_ok=False)
+    if prompt_file is not None:
+        save_prompt(dest, brief, tool='制作任务', purpose='本期初始要求')
     doc={'style_id':STYLE['id'],'title':title,'subtitle':subtitle,'series':label,
          'modules':json.loads((ASSETS/'presets'/f'{preset}.json').read_text()),
          'narration':'narration.txt','lexicon':'lexicon.json','font':None,'poster':{'theme':'yellow-comic'},
@@ -260,11 +266,15 @@ def main():
     if sys.argv[1:2] == ['render-recorded-edit']:
         from render_recorded_edit import main as render_edit_main
         return render_edit_main(sys.argv[2:])
+    if sys.argv[1:2] == ['record-prompt']:
+        from prompt_store import main as prompt_main
+        return prompt_main(sys.argv[2:])
     if sys.argv[1:2] == ['archive']:
         from archive_project import main as archive_main
         return archive_main(sys.argv[2:], prog=f'{Path(sys.argv[0]).name} archive')
     ap=argparse.ArgumentParser(description=__doc__);sub=ap.add_subparsers(dest='command',required=True)
     a=sub.add_parser('init');a.add_argument('directory',type=Path);a.add_argument('--title',required=True);a.add_argument('--subtitle',required=True);a.add_argument('--series',default='小龙实战');a.add_argument('--preset',choices=PRESETS,default='comic');a.add_argument('--template',choices=TEMPLATES,default='story')
+    a.add_argument('--prompt-file', type=Path, help='Save the original UTF-8 production brief in the new project')
     for name in ['covers','compile','render']:
         a=sub.add_parser(name);a.add_argument('project',type=Path);a.add_argument('--output-dir',required=True,type=Path)
         if name!='covers':
@@ -287,12 +297,13 @@ def main():
     sub.add_parser('check-delivery',help='Check exact delivery files, hashes and poster ratios')
     sub.add_parser('check-recorded-edit', help='Check a recorded edit plan and the actual MP4 and bilingual SRT')
     sub.add_parser('render-recorded-edit', help='Export a reviewed recording edit with bilingual subtitles and its outro')
+    sub.add_parser('record-prompt', help='Save the exact input in this project before a tool call')
     sub.add_parser('archive',help='Archive deliverables from a reusable manifest; see archive --help')
     a=sub.add_parser('catalog',help='List implemented effects, parameters and validated templates');a.add_argument('--json',action='store_true')
     args=ap.parse_args()
     if args.command=='catalog':
         return subprocess.run(['node',str(ROOT/'assets/remotion/effects/catalog.mjs')]+(['--json'] if args.json else []),check=True)
-    if args.command=='init':return init(args.directory,args.title,args.subtitle,args.series,args.preset,args.template)
+    if args.command=='init':return init(args.directory,args.title,args.subtitle,args.series,args.preset,args.template,args.prompt_file)
     if args.command=='pack':return package_skill(args.output)
     if args.command == 'review-mode':
         print(html_review_mode(args.html_review, args.project))

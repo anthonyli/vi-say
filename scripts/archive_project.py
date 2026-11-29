@@ -20,11 +20,13 @@ import tempfile
 import zipfile
 from zoneinfo import ZoneInfo
 
+import prompt_store
+
 
 KINDS = {
     'video': {'.mp4', '.mov', '.webm'}, 'audio': {'.wav', '.mp3', '.m4a', '.flac'},
     'poster': {'.png', '.jpg', '.jpeg', '.webp', '.svg'}, 'captions': {'.srt', '.vtt'},
-    'script': {'.txt', '.md'}, 'copy': {'.txt', '.md'}, 'document': {'.txt', '.md', '.pdf'},
+    'script': {'.txt', '.md'}, 'copy': {'.txt', '.md'}, 'document': {'.txt', '.md', '.pdf', '.html'},
     'prompt': {'.txt', '.md', '.json'},
 }
 RESOURCES = {'.ttf', '.otf', '.woff', '.woff2', '.safetensors', '.onnx', '.rnnn'}
@@ -89,9 +91,9 @@ def inventory(root, sources, *, missing=False):
 
 
 def validate_spec(root, spec):
-    require(isinstance(spec, dict) and spec.get('schema') == 1, 'Expected archive schema 1')
+    require(isinstance(spec, dict) and spec.get('schema') in (1, 2), 'Expected archive schema 1 or 2')
     unknown = set(spec) - {'schema', 'project', 'date', 'summary', 'sources', 'files',
-                           'resources', 'discard', 'packages', '_inventory'}
+                           'resources', 'discard', 'packages', '_inventory', 'no_prompt_reason'}
     require(not unknown, f'Unknown archive fields: {sorted(unknown)}')
     require(len(relative(spec['project']).parts) == 1, 'project must be one directory name')
     day = spec['date']
@@ -165,14 +167,97 @@ def protected_resource(name):
         p.suffix.lower() in KINDS['audio'] and re.search(r'reference|参考', p.name, re.I))
 
 
+def prompt_records(root, snapshot):
+    """Find registered stores across all versions selected for this episode."""
+    rows, digests = [], set()
+    for name in snapshot:
+        path = Path(name)
+        if path.parent.name != prompt_store.FOLDER:
+            continue
+        if re.fullmatch(r'[0-9a-f]{64}\.txt', path.name):
+            require(str(path.with_name(prompt_store.INDEX)) in snapshot,
+                    f'缺少提示词调用记录：{path.parent}')
+        if path.name != prompt_store.INDEX:
+            continue
+        folder = path.parent
+        recorded = prompt_store.check_store(root / folder)
+        digests.update(recorded)
+        target = Path('提示词') / folder.parent
+        for filename in [path.name, *(value + '.txt' for value in sorted(recorded))]:
+            rows.append({'source': str(folder / filename), 'to': str(target / filename), 'kind': 'prompt'})
+    return rows, digests
+
+
+def check_generation_inputs(root, snapshot, digests):
+    # Use recorded hashes from delivered media as an independent check on the log.
+    for name, info in snapshot.items():
+        if info['kind'] != 'file' or not name.endswith('.json'):
+            continue
+        path = Path(name)
+        if path.parent.name == prompt_store.FOLDER:
+            continue
+        raw = (root / path).read_bytes()
+        voice_report = path.name.endswith('.generation.json')
+        if not voice_report and not any(key in raw for key in (b'"artifacts"', b'"text_sha256"')):
+            continue
+        try:
+            doc = json.loads(raw)
+        except (ValueError, UnicodeError):
+            if voice_report:
+                raise ValueError(f'无法读取配音生成记录：{name}') from None
+            continue
+        if not isinstance(doc, dict):
+            continue
+        evidence = []
+        if voice_report and doc.get('backend') == 'local':
+            segments = doc.get('segments')
+            require(isinstance(segments, list) and segments, f'缺少配音分段凭据：{name}')
+            for segment in segments:
+                evidence.append(segment.get('text_sha256') if isinstance(segment, dict) else None)
+        if 'fingerprint' in doc and 'segment' in doc and 'text_sha256' in doc:
+            evidence.append(doc['text_sha256'])
+        if doc.get('schema_version') == 1 and isinstance(doc.get('artifacts'), dict):
+            for item in doc['artifacts'].values():
+                if not isinstance(item, dict):
+                    continue
+                generation = item.get('generation') or {}
+                require(isinstance(generation, dict), f'无效的生成凭据：{name}')
+                if generation.get('prompt') or (generation.get('method') == 'imagegen' and item.get('sha256')):
+                    prompt = generation.get('prompt')
+                    evidence.append(prompt.get('sha256') if isinstance(prompt, dict) else None)
+        for digest in evidence:
+            require(isinstance(digest, str) and digest in digests, f'生成凭据中的提示词未登记：{name} ({digest})')
+
+
+def check_archive_prompts(root, spec, snapshot):
+    rows, digests = prompt_records(root, snapshot)
+    selected = {r['source'] for r in spec['files'] if 'member' not in r and
+                r.get('kind') == 'prompt' and r['to'].startswith('提示词/')}
+    for row in rows:
+        require(row['source'] in selected, f"归档清单漏选提示词：{row['source']}")
+    if spec['schema'] == 2:
+        reason = spec.get('no_prompt_reason', '')
+        require(isinstance(reason, str), 'no_prompt_reason must be text')
+        if reason.strip():
+            require(not digests and not selected, '已有提示词，不能声明本期未使用提示词')
+        else:
+            require(digests, '本期没有提示词调用记录；请核对实际输入。确实未用提示词时填写 no_prompt_reason')
+        check_generation_inputs(root, snapshot, digests)
+
+
 def make_plan(root, spec, *, allow_existing=False):
     root = Path(root).resolve()
     destination = validate_spec(root, spec)
     require(allow_existing or not destination.exists(), f'Archive already exists; never overwrite: {destination}')
     snapshot = inventory(root, spec['sources'])
+    check_archive_prompts(root, spec, snapshot)
     files, resources, aliases, hashes = [], [], {}, {}
     resource_targets = {}
-    for row in spec['files'] + spec.get('resources', []):
+    # Keep prompt originals under 提示词/ even if an identical script was selected first.
+    selections = spec['files']
+    if spec['schema'] == 2:
+        selections = sorted(selections, key=lambda row: row['kind'] != 'prompt')
+    for row in selections + spec.get('resources', []):
         require(row['source'] in snapshot and snapshot[row['source']]['kind'] == 'file', 'Selected source is not inventoried')
         with source_stream(root, row) as stream:
             entry = {**row, **fingerprint(stream)}
@@ -197,7 +282,8 @@ def make_plan(root, spec, *, allow_existing=False):
             continue
         if protected_resource(name):
             unknown.append(name + ' (reusable resource: preserve explicitly)')
-        elif Path(name).suffix.lower() in KINDS['prompt'] and re.search(r'prompt|提示词', Path(name).name, re.I):
+        elif Path(name).suffix.lower() in KINDS['prompt'] and (re.search(r'prompt|提示词', Path(name).name, re.I)
+                or any(p.lower() in {'提示词', 'prompts'} for p in Path(name).parts[:-1])):
             unknown.append(name + ' (prompt: preserve explicitly)')
         elif any(fnmatch.fnmatchcase(name, pattern) for pattern in spec.get('discard', [])):
             discarded.append(name)
@@ -383,6 +469,8 @@ def run_plan(root, plan):
                 copy_verified(root, row, local(root, row['to']))
             spec = plan['spec']
             index = f"# {spec['project']}\n\n{spec['summary'].strip()}\n\n归档日期：{spec['date']}\n\n"
+            if spec.get('no_prompt_reason'):
+                index += f"本期未使用提示词：{spec['no_prompt_reason']}\n\n"
             index += '\n'.join(f"- `{row['to']}`" for row in plan['files']) + '\n'
             if plan['aliases']:
                 index += '\n相同内容仅保留一份：\n' + '\n'.join(f'- `{a}` → `{b}`' for a,b in plan['aliases'].items()) + '\n'
@@ -427,6 +515,9 @@ def main(argv=None, *, prog=None):
     init.add_argument('project'); init.add_argument('--source', action='append')
     init.add_argument('--date', default=datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat())
     init.add_argument('--output', required=True)
+    mode = init.add_mutually_exclusive_group()
+    mode.add_argument('--no-prompts-reason', help='Why this episode genuinely used no prompts')
+    mode.add_argument('--legacy', action='store_true', help='Inventory a project made before prompt recording')
     plan = sub.add_parser('plan', help='Validate choices and bind all source hashes; no archive mutation')
     plan.add_argument('manifest'); plan.add_argument('--output', required=True)
     run = sub.add_parser('run', help='Copy, verify, rebuild packages and clean only planned sources')
@@ -442,11 +533,14 @@ def main(argv=None, *, prog=None):
         relative(args.project)
         sources = args.source or [f'{prefix}/{args.project}' for prefix in ['work','outputs'] if (root/prefix/args.project).is_dir()]
         require(sources, 'No matching projects; specify --source work/<project> or outputs/<project>')
-        draft = {'schema':1,'project':args.project,'date':args.date,'summary':'', 'sources':sources,
+        draft = {'schema':1 if args.legacy else 2,'project':args.project,'date':args.date,'summary':'', 'sources':sources,
                  'files':[],'resources':[],'discard':[],'packages':[]}
+        if args.no_prompts_reason:
+            draft['no_prompt_reason'] = args.no_prompts_reason
         # Validate scope before walking. Empty choices are intentional in a draft.
         validate_spec(root, {**draft,'summary':'draft','files':[{'source':sources[0]+'/draft.txt','to':'稿件/draft.txt','kind':'script'}]})
         draft['_inventory'] = inventory(root, sources)
+        draft['files'], _ = prompt_records(root, draft['_inventory'])
         for name, entry in draft['_inventory'].items():
             if name.endswith('.zip') and entry['kind'] == 'file':
                 with zipfile.ZipFile(local(root,name)) as z:

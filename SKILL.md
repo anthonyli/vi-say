@@ -68,6 +68,7 @@ metadata:
 
 - 完整项目开工就建 [交付清单](references/tools/delivery-check.md)。局部修订先用 `production.py revise-delivery` 继承原清单并锁定不变产物。交付前运行 `production.py check-delivery <清单>`，补齐缺项，再按 [交付节点](references/stages/delivery.md) 核对质量。回复同时给出视频与配套文件入口；文件齐全、视听认可、实际发布分开记录。录屏增强与局部修订不缩小原项目的交付范围；发布海报和文案独立交付，不替换视频片头。
 - 从技能根目录调用脚本。`private/` 只存用户私有模型、音色参考及必要配置；试音、旁白、缓存、日志写入 `work/<项目>/`，成品写入 `outputs/<项目>/`（根目录只放项目目录）。私有音色配置只从当前制作项目读取，不自动查其他项目。本地配音模型默认放当前项目的 `private/models/`，用户指定共享路径时不重复下载；Remotion 共用 `.cache/remotion/`。
+- 每期从第一条制作要求开始留原文。写稿、分镜、配图、海报、视频生成和返修，每次调用前用 `production.py record-prompt` 保存到当期项目的 `提示词/`，将返回的 `prompt` 原样提交给工具。原文、用途和参考图角色的用法见[制作命令](references/tools/production.md#调用时保存提示词)。本地配音脚本自动保存每次送入模型的正文。
 - 归档用 `production.py archive`，按 [归档工具](references/tools/archiving.md) 填清单执行，只保存成品和实际提示词。
 - 分发用 `production.py pack outputs/vi-say/vi-say.skill`，排除测试、缓存、产物、私人声音、模型与密钥；全局安装副本不会随源码编辑自动更新。
 
