@@ -54,7 +54,12 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--minimum', type=float, default=.30)
     p.add_argument('--threshold-db', type=float, default=-40)
+    p.add_argument('--listen-html', type=Path, help='Write a listening page for the final mix')
+    p.add_argument('--at', type=float, action='append', default=[],
+                   help='Listen around this time in seconds (join or reported word); repeat as needed')
     args = p.parse_args()
+    if args.at and not args.listen_html:
+        p.error('--at requires --listen-html')
     if any(same_path(args.output, source) for source in (args.audio, args.generation) if source is not None):
         p.error('Report cannot overwrite input audio or generation metadata.')
     generation = json.loads(args.generation.read_text()) if args.generation else {}
@@ -63,6 +68,30 @@ def main():
         raise ValueError('Generation metadata belongs to a different WAV')
     joins = [segment['start'] for segment in generation.get('segments', [])[1:]]
     result = audit(args.audio, joins, args.threshold_db, args.minimum)
+    if args.listen_html:
+        if __package__:
+            from .render_captions import listening_page
+        else:
+            from render_captions import listening_page
+        if any(same_path(args.listen_html, source) for source in
+               (args.output, args.audio, args.generation) if source is not None):
+            p.error('Listening page must be separate from audio, metadata and report.')
+        with wave.open(str(args.audio), 'rb') as wav:
+            duration = wav.getnframes() / wav.getframerate()
+        groups = {}
+        for label, times in [('指定位置', args.at), ('合成段落接点', joins)]:
+            if any(not math.isfinite(t) or not 0 <= t <= duration for t in times):
+                p.error('Listening position outside final WAV')
+            if times:
+                groups[label] = [dict(start=max(0, t-2), end=min(duration, t+2),
+                                      text=f'{t:.2f} 秒附近') for t in times]
+        if result['pauses']:
+            groups['停顿前后'] = [dict(start=max(0, pause['start']-2), end=min(duration, pause['end']+2),
+                                    text=f"停顿 {pause['duration']:.2f} 秒")
+                               for pause in result['pauses']]
+        args.listen_html.parent.mkdir(parents=True, exist_ok=True)
+        args.listen_html.write_text(listening_page(groups, args.audio, args.listen_html.parent,
+                                                   duration, title='旁白接点与发音试听'), encoding='utf-8')
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False))

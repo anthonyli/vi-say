@@ -23,7 +23,43 @@ import re
 import shutil
 import subprocess
 import tempfile
+from urllib.parse import quote
 import unicodedata
+
+
+def listening_page(groups, audio, output, duration, *, title='地名逐句试听'):
+    src = html.escape(quote(os.path.relpath(audio.resolve(), output.resolve()), safe='/'))
+    sections = []
+    for term, cues in groups.items():
+        rows = []
+        for cue in cues:
+            start = max(0, cue['start'] - .2)
+            end = min(duration, cue['end'] + .2)
+            label = f"{timestamp(cue['start'])}　{html.escape(cue['text'])}"
+            rows.append(f'<li><button type="button" data-start="{start:.3f}" '
+                        f'data-end="{end:.3f}">{label}</button></li>')
+        sections.append(f'<h2>{html.escape(term)}（{len(rows)} 句）</h2><ol>{"".join(rows)}</ol>')
+    return f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)}</title>
+<style>body{{max-width:48rem;margin:auto;padding:1.2rem;font:1rem/1.6 system-ui}}
+audio{{width:100%}}button{{font:inherit;text-align:left;padding:.45rem;cursor:pointer}}</style>
+<h1>{html.escape(title)}</h1><audio controls preload="metadata" src="{src}"></audio>
+{''.join(sections)}
+<script>
+const audio = document.querySelector('audio');
+let stopAt = null;
+document.addEventListener('click', event => {{
+  const button = event.target.closest('button[data-start]');
+  if (!button) return;
+  audio.currentTime = Number(button.dataset.start);
+  stopAt = Number(button.dataset.end);
+  audio.play();
+}});
+audio.addEventListener('timeupdate', () => {{
+  if (stopAt !== null && audio.currentTime >= stopAt) audio.pause();
+}});
+audio.addEventListener('pause', () => {{ stopAt = null; }});
+</script></html>'''
 
 
 def finite(value, label):
