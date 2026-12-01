@@ -17,10 +17,12 @@
 ### 将已确认的前审转为正式发布交付
 
 ```sh
-python scripts/production.py promote-delivery work/episode/review/delivery.json \
+python scripts/production.py promote-delivery outputs/episode/前审/v1/delivery.json \
   work/episode/release/delivery.json --request '用户确认预览并要求生成成片的原话'
-python scripts/production.py check-delivery work/episode/release/delivery.json
+python scripts/production.py check-delivery work/episode/release/delivery.json --handoff
 ```
+
+共用预览入口 `review`、`preview-html` 和 `publish-preview` 随每个编号版本生成 `delivery.json`，记录 HTML 入口、存在的播放器和时间轴，以及本版 media/ 下每份素材的路径与哈希。已有专用清单时沿用。交接时指向用户看过的具体版本。老项目前审缺少清单时，可用实际文件和哈希补建，注明补录时间与范围。
 
 `promote-delivery` 创建新清单并保留基线哈希。正式清单采用 `self_media_narrated`，自动列入三张海报与发布文案，同时保留前审的附加交付项。命令只登记范围和已有文件，缺项先留空。制作完成后填写实际路径、哈希和海报生成记录，再检查同一份正式清单。
 
@@ -40,6 +42,8 @@ python scripts/production.py check-delivery work/episode/delivery.json \
 - 2：清单格式、输入或运行错误。
 
 显式缩小范围：`profile=custom`，填写 `required`、`scope_reason` 和 `scope_basis={"kind":"explicit_partial_request"或"standalone_artifact","request":"实际局部请求原话"}`。只有用户明确缩小范围或任务本身是独立单项时才使用；“已有录屏”“自编工程”“只修视频”不是取消原完整项目剩余交付的依据。字段记录来源，检查器不认证原话真实性。完整项目修订时沿用 `self_media_narrated`，引用已经完成的产物，仅补齐或替换受影响项。self_media_narrated 的固定角色不会因 artifacts 漏列而消失。额外交付物直接增加 artifacts 角色，例如用户要求的 zip。重渲、换字幕、补文案后更新实际哈希再检查；不要让工具自动刷新旧哈希掩盖内容变化。
+
+正式交付回复使用 `--handoff`。成功时标准输出列出可点击的文件入口及独立 TXT 发布稿的全文；缺少发布稿、海报或其他范围内的文件时输出具体错误并以非零状态退出。`--output` 仍保存机器可读报告。独立音频、海报等单项委托继续使用原范围的 `check-delivery`。回复引用发布稿本身，用户要可复制文案时一并贴出标题、正文和话题。
 
 这个命令接入 production.py，但不会拦截任意外部渲染脚本。所有路线的最终交付步骤必须主动调用它。视听质量继续依照 delivery.md 和适用的 check_acceptance.py；不要再复制一套质量状态机。
 

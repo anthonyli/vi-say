@@ -21,7 +21,7 @@ metadata:
 | 小龙讲解（GitHub、产品、知识） | `production.py init` → `review`（HTML 前审＋自查）→ `render`，见 [production.md](references/tools/production.md) | 默认 comic 漫画积木主题，不另写渲染工程 |
 | 播客／访谈精华 | [播客精华路线](references/tools/podcast-highlights.md) | 静音原画铺满画幅，新旁白讲重点，标签与气泡在讲到时出现 |
 | 有原始讲解的录屏精剪 | `prepare_recording.py` → HTML 前审 → `production.py render-recorded-edit`，见 [原声录屏剪辑](references/tools/recorded-video.md) | 原片顺序、原声、原速、原画幅；只剪冗余口头禅等，叠普通字幕和必要关键词气泡，保留真实操作连续性 |
-| 无声录屏素材制作 | [录屏分流](references/tools/recorded-video.md#先区分原声成片与录屏素材) → 脚本、按需配音、视频素材编排 → HTML 前审 | 演示缺少讲解时可适当补 TTS，优先使用当前视频音色；真实操作保持连续 |
+| 无声录屏素材制作 | [录屏分流](references/tools/recorded-video.md#先区分原声成片与录屏素材) → 脚本、按需配音、连续视频编排 → 公共 HTML 播放器；自编工程用 `production.py publish-preview` 保存版本 | 演示缺少讲解时可适当补 TTS，优先使用当前视频音色；真实操作保持连续 |
 | 录屏漫画增强（明确选择漫画风时） | `assets/remotion/render-recorded.mjs`，见 [漫画录屏](references/tools/remotion.md#完整录屏的漫画积木路线) | 新配音、字幕或关键词气泡本身不代表选择漫画风 |
 | 企业产品片 | `--preset studio`，见 [产品演示动效](references/tools/business-effects.md) | 可隐藏角色；先用 `production.py catalog` 查实际模块 |
 
@@ -46,6 +46,7 @@ metadata:
 | 11. 检查与交付 | [delivery.md](references/stages/delivery.md) | 交付组合、实际检查记录 |
 
 - 新制完整视频默认先做 [HTML 前审](references/workflow.md#html-前审)。用户确认预览、进入完整发布交付时，先用 `production.py promote-delivery` 将前审清单转为正式清单，再渲染 MP4、核对三比例发布海报与发布文案，并对正式清单运行 `check-delivery`。已有同范围正式清单的局部修改沿用 `revise-delivery`。明确要求先看海报、仅制作海报或跳过 HTML 时，按对应约定执行。
+- 新城市沿用公共三维地形飞行、路网总览和照片转场，用本期地点、路线和图像驱动。修订从用户认可的具体版本起步。只看 HTML 时交有声入口；获准成片后，从同版前审导出并交齐约定产物。见[城市片修订与交接](references/routes/city-story.md#城市片修订与交接)。
 - 所有城市片沿用同一套前审目录。顶层 `index.html` 打开最新版，`v1/`、`v2/` 等保留各版，媒体放 `共享资源/`，可外发的离线 ZIP 放 `分享包/`；`配套文件/` 下按「播放与试听」「字幕与文稿」「资料与核对」「技术文件」归类。换城市、换委托人或自编播放器时均适用。
 - 同一期 HTML 修订持续使用同一输出根目录，脚本分配 v1、v2…，各版通过目录链接读取前审根目录唯一的 `共享资源/`。同名素材换内容时保留各版对应文件。交付具体版本；抽帧和自查短片留在制作目录。自编播放器同样用 [publish-preview](references/tools/city-production.md#连续修订与成片)。
 - 片尾在最终声音与时间轴里一起编排，不是最后另拼一段声音。
@@ -70,7 +71,7 @@ metadata:
 
 ## 交付、归档与分发
 
-- 完整项目开工就建 [交付清单](references/tools/delivery-check.md)。局部修订先用 `production.py revise-delivery` 继承原清单并锁定不变产物。交付前运行 `production.py check-delivery <清单>`，补齐缺项，再按 [交付节点](references/stages/delivery.md) 核对质量。回复同时给出视频与配套文件入口；文件齐全、视听认可、实际发布分开记录。录屏增强与局部修订不缩小原项目的交付范围；发布海报和文案独立交付，不替换视频片头。
+- 完整项目开工就建 [交付清单](references/tools/delivery-check.md)。局部修订先用 `production.py revise-delivery` 继承原清单并锁定不变产物。完整自媒体片在回复前运行 `production.py check-delivery <正式清单> --handoff`，补齐报出的缺项，按[交付节点](references/stages/delivery.md)核对质量，并在同一条回复给出成片、三比例海报和可复制的发布文案。单项委托按原清单运行 `check-delivery`。文件齐全、视听认可、实际发布分开记录。录屏增强与局部修订不缩小原项目的交付范围；发布海报和文案独立交付，不替换视频片头。
 - 从技能根目录调用脚本。`private/` 只存用户私有模型、音色参考及必要配置；试音、旁白、缓存、日志写入 `work/<项目>/`，成品写入 `outputs/<项目>/`（根目录只放项目目录）。私有音色配置只从当前制作项目读取，不自动查其他项目。本地配音模型默认放当前项目的 `private/models/`，用户指定共享路径时不重复下载；Remotion 共用 `.cache/remotion/`。
 - 每期从第一条制作要求开始留原文。写稿、分镜、配图、海报、视频生成和返修，每次调用前用 `production.py record-prompt` 保存到当期项目的 `提示词/`，将返回的 `prompt` 原样提交给工具。原文、用途和参考图角色的用法见[制作命令](references/tools/production.md#调用时保存提示词)。本地配音脚本自动保存每次送入模型的正文。
 - 归档用 `production.py archive`，按 [归档工具](references/tools/archiving.md) 填清单执行，只保存成品和实际提示词。

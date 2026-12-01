@@ -34,6 +34,32 @@ class Delivery(unittest.TestCase):
         self.manifest.write_text(json.dumps(self.doc));return check(self.manifest)
     def test_complete_is_not_quality_approval(self):
         r=self.run_check();self.assertTrue(r['complete']);self.assertFalse(r['quality_assessed'])
+    def test_handoff_lists_publishable_files_only_after_complete_check(self):
+        copy_file = self.root / '发布文案.txt'
+        copy_file.write_text('标题：录屏实测\n\n可直接复制的正文。')
+        self.bind('publishing_copy', copy_file)
+        self.run_check()
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main([str(self.manifest), '--handoff']), 0)
+        from urllib.parse import unquote
+        for role in SELF_MEDIA:
+            self.assertIn(self.doc['artifacts'][role]['path'], unquote(output.getvalue()))
+        self.assertIn(copy_file.read_text(), output.getvalue())
+        copy_file.write_text(' \n')
+        self.bind('publishing_copy', copy_file)
+        self.run_check()
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main([str(self.manifest), '--handoff']), 1)
+        del self.doc['artifacts']['publishing_copy']
+        self.run_check()
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main([str(self.manifest), '--handoff']), 1)
+        self.assertIn('publishing_copy: missing artifact', output.getvalue())
+        self.assertNotIn('[成片]', output.getvalue())
+        self.doc.update(profile='html_preview', artifacts={'preview':self.doc['artifacts']['video']})
+        self.assertTrue(self.run_check()['complete'])
+        with redirect_stdout(io.StringIO()):
+            self.assertNotEqual(main([str(self.manifest), '--handoff']), 0)
     def test_unlisted_copy_and_deleted_poster_fail(self):
         del self.doc['artifacts']['publishing_copy']
         (self.root/'poster_3x4.png').unlink()

@@ -9,12 +9,18 @@ import subprocess
 import tempfile
 import wave
 from pathlib import Path
+from urllib.parse import quote
 
 from path_safety import same_path
 
 SELF_MEDIA = ('video', 'audio', 'script', 'captions', 'poster_16x9',
               'poster_4x3', 'poster_3x4', 'publishing_copy', 'delivery_note')
 RATIOS = {'poster_16x9': 16/9, 'poster_4x3': 4/3, 'poster_3x4': 3/4}
+HANDOFF_LABELS = {
+    'video': '成片', 'publishing_copy': '发布文案', 'poster_16x9': '16:9 海报',
+    'poster_4x3': '4:3 海报', 'poster_3x4': '3:4 海报', 'audio': '独立音轨',
+    'script': '口播稿', 'captions': '字幕', 'delivery_note': '交付说明', 'preview': 'HTML 预览',
+}
 
 
 def check(manifest, *, report_path=None):
@@ -23,13 +29,15 @@ def check(manifest, *, report_path=None):
     if doc.get('schema_version') != 1:
         raise ValueError('schema_version must be 1')
     profile = doc.get('profile')
-    if profile not in ('self_media_narrated', 'custom'):
+    if profile not in ('self_media_narrated', 'html_preview', 'custom'):
         raise ValueError('Unknown delivery profile')
     required = doc.get('required', [])
     if not isinstance(required, list) or not all(isinstance(x, str) and x for x in required):
         raise ValueError('required must be a list of role names')
     if profile == 'self_media_narrated':
         required = list(dict.fromkeys([*SELF_MEDIA, *required]))
+    elif profile == 'html_preview':
+        required = list(dict.fromkeys(['preview', *required]))
     elif not required:
         raise ValueError('custom requires a nonempty role list')
     if profile == 'custom' and not str(doc.get('scope_reason', '')).strip():
@@ -177,13 +185,34 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('manifest', type=Path)
     ap.add_argument('--output', type=Path)
+    ap.add_argument('--handoff', action='store_true',
+                    help='List checked files for a full narrated release, including publishing copy')
     args = ap.parse_args(argv)
     try:
         result = check(args.manifest, report_path=args.output)
+        if args.handoff and result['profile'] != 'self_media_narrated':
+            raise ValueError('完整发布交付需要正式清单。HTML 前审用 promote-delivery 转入正式阶段，单项委托用 check-delivery 检查原范围。')
+        copy_text = ''
+        if args.handoff and result['complete']:
+            paths = {row['role']: Path(row['path']) for row in result['artifacts']}
+            copy_file = paths.get('publishing_copy')
+            if copy_file and copy_file.suffix.lower() == '.txt' and copy_file != paths.get('script'):
+                copy_text = copy_file.read_text(encoding='utf-8-sig').strip()
+                if not copy_text:
+                    result['errors'].append('publishing_copy: publishing text is blank')
+                    result['complete'] = False
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.handoff and result['complete']:
+            for role, label in HANDOFF_LABELS.items():
+                if role in paths:
+                    print(f'- [{label}]({quote(str(paths[role]), safe="/:")})')
+            print('\n文件检查通过。听审情况见本期实际记录。')
+            if copy_text:
+                print('\n' + copy_text)
+        else:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result['complete'] else 1
     except (OSError, ValueError, TypeError, KeyError, ImportError, wave.Error) as exc:
         print(json.dumps({'error': str(exc)}, ensure_ascii=False))
