@@ -135,6 +135,13 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
         }}/>
       <button type="button" onClick={() => playerRef.current?.requestFullscreen()}>全屏</button>
     </div>
+    {!!inputProps.routeStops?.length && <nav className="city-stops" aria-label="城内地点">
+      {inputProps.routeStops.map(stop=>{
+        const arrival=Math.max(inputProps.shots[0].introEnd ?? 0,stop.start+stop.flightSeconds+.4);
+        const target=Math.min(Math.ceil(stop.end*meta.fps)-1,Math.ceil(arrival*meta.fps));
+        return <button key={stop.start} type="button" onClick={()=>seekTo(target)}>{stop.label}</button>;
+      })}
+    </nav>}
     {captions.length ? <details open><summary>字幕导航</summary><ol className="cues">
       {captions.map((item, index) => {
         const target = firstCaptionFrame(item, meta.fps, meta.durationInFrames);

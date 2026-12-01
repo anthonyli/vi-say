@@ -10,6 +10,7 @@ import shutil
 import stat
 from urllib.parse import quote
 import tempfile
+import zipfile
 
 
 def file_hash(path):
@@ -159,6 +160,57 @@ def organize_city_files(root, version, temporary):
         os.lchflags(latest, latest.lstat().st_flags | stat.UF_HIDDEN)
 
 
+def share_city_version(version, output):
+    """Write the portable copy from the immutable edition's file list, never the whole shared pool."""
+    version = Path(version).resolve(strict=True)
+    if not re.fullmatch(r'v[1-9]\d*', version.name):
+        raise ValueError('请选择已核对的 vN 城市前审')
+    output = Path(output).resolve()
+    if output.suffix.lower() != '.zip' or output.is_relative_to(version):
+        raise ValueError('分享包须为版本目录外的 ZIP')
+    if output.exists():
+        raise FileExistsError(output)
+    files = {}
+    edition = version / 'city-edition.json'
+    if edition.is_file():
+        files.update(json.loads(edition.read_text())['hashes'])
+    else:
+        artifacts = json.loads((version / 'delivery.json').read_text())['artifacts']
+        for role, item in artifacts.items():
+            if role in ('preview', 'player', 'timeline') or role.startswith('preview_media/'):
+                files[item['path']] = item['sha256']
+        if (version/'media').exists() and not any(name.startswith('media/') for name in files):
+            raise ValueError('此版分享清单缺少媒体文件列表')
+    if 'index.html' not in files:
+        raise ValueError('此版分享清单缺少 index.html')
+    for entry in version.iterdir():
+        if entry.name.startswith('.') or entry.name in ('media', 'delivery.json') or entry.suffix.lower()=='.zip':
+            continue
+        for file in ([entry] if entry.is_file() else entry.rglob('*')):
+            if file.is_file() and not any(part.startswith('.') for part in file.relative_to(version).parts):
+                files.setdefault(file.relative_to(version).as_posix(), None)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        archive = Path(temp)/'preview.zip'
+        with zipfile.ZipFile(archive, 'x', zipfile.ZIP_DEFLATED, compresslevel=1) as bundle:
+            for name, expected in sorted(files.items()):
+                relative = Path(name)
+                if relative.is_absolute() or '..' in relative.parts:
+                    raise ValueError(f'版本清单路径越界：{name}')
+                source = version / relative
+                if not source.resolve(strict=True).is_relative_to(version.parent):
+                    raise ValueError(f'文件不在本期前审内：{name}')
+                digest = hashlib.sha256()
+                with source.open('rb') as src, bundle.open(name, 'w', force_zip64=True) as dst:
+                    for block in iter(lambda: src.read(1024 * 1024), b''):
+                        digest.update(block)
+                        dst.write(block)
+                if expected and digest.hexdigest() != expected:
+                    raise ValueError(f'此版文件内容已改变：{name}')
+        os.link(archive, output)
+    return output
+
+
 def organize_city_preview(root):
     root = Path(root).resolve(strict=True)
     with (root / '.versions.lock').open('a+') as lock:
@@ -170,10 +222,25 @@ def organize_city_preview(root):
             organize_city_files(root, version, temporary)
 
 
-def publish(ready, root, *, city=False):
+def check_player_layout(directory):
+    template = Path(__file__).resolve().parents[1] / 'assets/remotion/review-player.html'
+    if (directory / 'index.html').read_bytes() != template.read_bytes():
+        raise ValueError('视频前审请使用 buildHtmlPreview 的公共播放器模板，画面通过 compositionEntry 定制。')
+    player = directory / 'player.js'
+    timeline = directory / 'timeline.js'
+    if not player.is_file() or not timeline.is_file() or not timeline.stat().st_size:
+        raise ValueError('公共播放器缺少 player.js 或 timeline.js')
+    bundle = player.read_text(encoding='utf-8')
+    if not all(token in bundle for token in ('synced-playback', 'transport', '字幕导航')):
+        raise ValueError('player.js 缺少公共播放控件或字幕导航，请用 buildHtmlPreview 重新生成预览。')
+
+
+def publish(ready, root, *, city=False, require_player=False):
     ready, root = Path(ready).resolve(), Path(root).resolve()
     if not (ready / 'index.html').is_file():
         raise ValueError('Missing preview index.html')
+    if require_player:
+        check_player_layout(ready)
     root.mkdir(parents=True, exist_ok=True)
     if root.is_relative_to(ready) or ready == root:
         raise ValueError('Preview staging and destination must be separate')
@@ -192,8 +259,11 @@ def publish(ready, root, *, city=False):
             stage.mkdir()
             pool = root / '.assets'
             pool.mkdir(exist_ok=True)
+            artifacts = {}
+            entry_roles = {'index.html': 'preview', 'player.js': 'player', 'timeline.js': 'timeline'}
             for source in ready.rglob('*'):
-                dest = stage / source.relative_to(ready)
+                relative = source.relative_to(ready)
+                dest = stage / relative
                 if source.is_symlink():
                     raise ValueError(f'Unresolved preview link: {source}')
                 if source.is_dir():
@@ -215,6 +285,20 @@ def publish(ready, root, *, city=False):
                         candidate.chmod(0o444)
                         candidate.rename(blob)
                 os.link(blob, dest)
+                name = relative.as_posix()
+                role = entry_roles.get(name)
+                if relative.parts[0] == 'media':
+                    role = 'preview_media/' + name.removeprefix('media/')
+                if role:
+                    artifacts[role] = {'path': name, 'sha256': digest.hexdigest()}
+            # Use paths within the immutable edition, not the moving latest alias.
+            # An authored manifest can carry additional route-specific checks.
+            baseline = stage / 'delivery.json'
+            if not baseline.exists():
+                baseline.write_text(json.dumps({
+                    'schema_version': 1, 'profile': 'html_preview',
+                    'artifacts': artifacts, 'required': ['preview'],
+                }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
             media = stage / 'media'
             if media.is_dir():
                 target = shared_media_target(media, root, temp)

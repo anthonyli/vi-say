@@ -273,6 +273,9 @@ def main():
         from archive_project import main as archive_main
         return archive_main(sys.argv[2:], prog=f'{Path(sys.argv[0]).name} archive')
     ap=argparse.ArgumentParser(description=__doc__);sub=ap.add_subparsers(dest='command',required=True)
+    a = sub.add_parser('city-share', help='Package the selected city HTML edition with its offline media')
+    a.add_argument('version', type=Path)
+    a.add_argument('--output', type=Path, required=True)
     a = sub.add_parser('organize-city-preview', help='Refresh the latest city preview folders after adding documents')
     a.add_argument('root', type=Path)
     a = sub.add_parser('share-preview-media', help='Consolidate media of existing numbered previews')
@@ -280,6 +283,7 @@ def main():
     a = sub.add_parser('publish-preview', help='Publish a finished custom offline HTML preview as the next shared version')
     a.add_argument('ready', type=Path)
     a.add_argument('--city', action='store_true', help='Use city series folders for a custom preview')
+    a.add_argument('--custom-layout', action='store_true', help='Preserve an explicitly requested custom HTML layout')
     a.add_argument('--output-dir', type=Path, required=True)
     a = sub.add_parser('city-render', help='Render one full film from a numbered city review')
     a.add_argument('version', type=Path)
@@ -334,6 +338,10 @@ def main():
         from city_production import check_city_script
         print(json.dumps(check_city_script(args.plan, args.draft), ensure_ascii=False, indent=2))
         return
+    if args.command == 'city-share':
+        from preview_versions import share_city_version
+        print(share_city_version(args.version, args.output))
+        return
     if args.command == 'organize-city-preview':
         from preview_versions import organize_city_preview
         organize_city_preview(args.root)
@@ -344,7 +352,8 @@ def main():
         return
     if args.command == 'publish-preview':
         from preview_versions import publish
-        print(publish(args.ready, args.output_dir, city=args.city))
+        city = args.city or (args.ready / 'city-edition.json').is_file()
+        print(publish(args.ready, args.output_dir, city=city, require_player=not (city or args.custom_layout)))
         return
     if args.command == 'city-render':
         subprocess.run(['node',str(ROOT/'assets/city-story/render-city.mjs'),str(args.version),str(args.output_dir)],check=True)
@@ -396,6 +405,8 @@ def main():
         cmd=['node',str(ROOT/'assets/remotion/render.mjs'),str(timeline),str(out/'video.mp4')]
         if args.stills:cmd+=['--stills',str(out/'stills')]
         subprocess.run(cmd,check=True)
+        if not args.preview:
+            print('完整自媒体交付请继续执行 check-delivery 正式清单 --handoff，核对发布文案和配套文件。', file=sys.stderr)
     print(timeline)
 
 

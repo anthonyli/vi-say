@@ -165,7 +165,7 @@ node assets/remotion/render.mjs PROJECT/timeline.json OUTPUT/episode-未听审�
 
 ## 交付完整性
 
-渲染后、最终回复前执行 `python scripts/production.py check-delivery <delivery.json>`；清单格式与范围裁剪见[交付清单](delivery-check.md)。它检查具体产物而不是视听质量，自编工程也需调用。缺项不因视频渲染成功而放行，视听验收仍执行上面的对应检查。
+完整自媒体片渲染后、最终回复前执行 `python scripts/production.py check-delivery <正式清单> --handoff`；清单格式与范围裁剪见[交付清单](delivery-check.md)。它检查具体产物而不是视听质量，自编工程也需调用。缺项不因视频渲染成功而放行，视听验收仍执行上面的对应检查。
 
 ## 精简分发
 

@@ -1,19 +1,86 @@
 # Copyright 2026 Anthony Li. SPDX-License-Identifier: Apache-2.0
 import concurrent.futures
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from preview_versions import migrate_media, publish
+from preview_versions import migrate_media, publish, share_city_version
 from pronunciation import prepare
 from city_editorial import check_opening_invitation, script_coverage
 
 
 class PreviewVersions(unittest.TestCase):
+    def test_city_share_uses_selected_manifest_after_media_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)/'前审'
+            ready=Path(temp)/'stage'
+            (ready/'media').mkdir(parents=True)
+            (ready/'index.html').write_text('<img src="media/photo.jpg">')
+            photo=ready/'media/photo.jpg'
+            photo.write_bytes(b'original')
+            first=publish(ready,root,city=True).parent
+            photo.write_bytes(b'revised')
+            (ready/'media/extra.jpg').write_bytes(b'new version only')
+            second=publish(ready,root,city=True).parent
+            for version,expected in [(first,b'original'),(second,b'revised')]:
+                archive=share_city_version(version,root/'分享包'/(version.name+'.zip'))
+                with zipfile.ZipFile(archive) as bundle:
+                    self.assertEqual(bundle.read('media/photo.jpg'),expected)
+                    self.assertEqual('media/extra.jpg' in bundle.namelist(),version==second)
+
+    def test_custom_recording_page_cannot_replace_standard_preview_by_default(self):
+        cli = [sys.executable, str(Path(__file__).resolve().parents[1] / 'production.py'), 'publish-preview']
+        with tempfile.TemporaryDirectory() as temp:
+            ready = Path(temp) / 'staging'
+            root = Path(temp) / 'reviews'
+            ready.mkdir()
+            (ready / 'index.html').write_text('<video controls></video>')
+            cmd = [*cli, str(ready), '--output-dir', str(root)]
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertFalse(root.exists())
+            subprocess.run([*cmd, '--custom-layout'], capture_output=True, check=True)
+            template = Path(__file__).resolve().parents[2] / 'assets/remotion/review-player.html'
+            shutil.copyfile(template, ready / 'index.html')
+            (ready / 'timeline.js').write_text('window.viSayPreview = {};')
+            (ready / 'player.js').write_text('document.body.replaceChildren()')
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertTrue((root / 'latest').samefile(root / 'v1'))
+
+    def test_preview_snapshot_promotes_to_a_full_delivery(self):
+        from check_delivery import check
+        from revise_delivery import create
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            ready = base / 'ready'
+            ready.mkdir()
+            (ready / 'index.html').write_text('<main></main>')
+            (ready / 'player.js').write_text('first()')
+            (ready / 'media').mkdir()
+            narration = ready / 'media/narration.wav'
+            narration.write_bytes(b'first mix')
+            first = publish(ready, base / 'reviews').parent
+            (ready / 'player.js').write_text('second()')
+            narration.write_bytes(b'revised mix')
+            second = publish(ready, base / 'reviews').parent
+            self.assertNotEqual((first / 'delivery.json').read_bytes(), (second / 'delivery.json').read_bytes())
+            self.assertTrue(check(first / 'delivery.json')['complete'])
+            release = base / 'release.json'
+            create(first / 'delivery.json', release, [], '生成海报和视频', promote=True)
+            bindings = json.loads(release.read_text())['artifacts']
+            self.assertEqual(bindings['player']['path'], str(first / 'player.js'))
+            self.assertEqual(Path(bindings['preview_media/narration.wav']['path']).read_bytes(), b'first mix')
+            self.assertIn('publishing_copy: missing artifact', check(release)['errors'])
+            authored = '{"schema_version":1,"profile":"html_preview","artifacts":{}}'
+            (ready / 'delivery.json').write_text(authored)
+            third = publish(ready, base / 'reviews').parent
+            self.assertEqual((third / 'delivery.json').read_text(), authored)
+
     def test_custom_city_preview_layout_and_late_documents(self):
         cli = [sys.executable, str(Path(__file__).resolve().parents[1] / 'production.py')]
         with tempfile.TemporaryDirectory() as tmp:
