@@ -1,3 +1,4 @@
+import {RouteOverview, CityPhotoInk, cityPhotoReveal} from './city-motion.jsx';
 import { routeInk } from './route-palette.js';
 import React from 'react';
 import { AbsoluteFill, Img, Html5Video, OffthreadVideo, Sequence } from 'remotion';
@@ -117,6 +118,59 @@ function Trail({ idx, stops }) {
     </div>
   );
 }
+// Which roads this leg uses and how far, highlighting the one the camera is on right now.
+function RouteCard({ walk, progress, target }) {
+  const total = walk.steps.reduce((sum, step) => sum + step.meters, 0) || 1;
+  let from = 0;
+  const rows = walk.steps.map((step) => {
+    const row = { ...step, to: from + step.meters / total };
+    from = row.to;
+    return row;
+  });
+  const along = ease((progress - 0.22) / 0.68);
+  const found = rows.findIndex((row) => along <= row.to + 1e-6);
+  const current = found < 0 ? rows.length - 1 : found;
+  const length = walk.meters >= 1000 ? (walk.meters / 1000).toFixed(1) + ' 公里' : walk.meters + ' 米';
+  const show = ease(progress / 0.12) * ease((1 - progress) / 0.1);
+  return (
+    <div
+      data-route-card={current}
+      style={{
+        position: 'absolute',
+        left: 39,
+        top: 112,
+        width: 292,
+        padding: '10px 14px 8px',
+        borderRadius: 4,
+        background: '#16302de6',
+        color: '#f4f3e7',
+        opacity: show,
+        transform: 'translateY(' + 10 * (1 - show) + 'px)',
+      }}
+    >
+      <div style={{ fontSize: 16, letterSpacing: 2, color: '#b2e1d7' }}>前往 {target}</div>
+      <div style={{ fontSize: 24, fontWeight: 650, margin: '2px 0 6px' }}>全程约 {length}</div>
+      {rows.map((row, k) => (
+        <div
+          key={k}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '3px 0 3px 8px',
+            fontSize: 19,
+            borderLeft: '3px solid ' + (k === current ? routeInk.flight : '#ffffff22'),
+            color: k === current ? routeInk.flight : k < current ? '#8fb3aa' : '#d8e6df',
+            fontWeight: k === current ? 650 : 500,
+          }}
+        >
+          <span>{row.name}</span>
+          <span>{row.meters >= 1000 ? (row.meters / 1000).toFixed(1) + ' 公里' : row.meters + ' 米'}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 function Photo({ s, Shot, map, fps }) {
   return (
     <AbsoluteFill>
@@ -135,6 +189,9 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
     flightTime = stop.flightSeconds ?? 1.3;
   const inFlight = local < flightTime,
     wide = local < (stop.overviewSeconds ?? 0);
+  if (i > 0 && inFlight && stop.overview) {
+    return <RouteOverview previous={stops[i-1]} stop={stop} elapsed={local} media={media} rendering={rendering} index={i}/>;
+  }
   const shortHold =
     shot.start === stop.start ? Math.min(0.78, (shot.end - stop.start - flightTime) * 0.62) : 0.78;
   const opening = ease((local - flightTime + 0.18) / Math.max(0.33, shortHold));
@@ -154,7 +211,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
   const feather = 'linear-gradient(to right,#000 ' + (edge - 30) + '%,transparent ' + (edge + 30) + '%)';
   const inStyle = !mix
     ? {}
-    : effect === 'feather'
+    : effect?.startsWith('city-') ? cityPhotoReveal(p,effect) : effect === 'feather'
       ? { maskImage: feather, WebkitMaskImage: feather }
       : { opacity: p };
   const layers = shots
@@ -172,7 +229,27 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
       data-travel={inFlight ? 'flight' : 'landed'}
       data-bubble={visible.toFixed(2)}
     >
-      <Img key={'destination-' + i} src={media('stop-' + i + '.jpg', rendering)} style={all} />
+      <Img
+        key={'destination-' + i}
+        src={media('stop-' + i + '.jpg', rendering)}
+        style={{
+          ...all,
+          // Slow breathing push-in that returns to 1.0, so it matches both the arrival and the next departure frame.
+          transform:
+            'scale(' +
+            (1 +
+              0.028 *
+                Math.sin(
+                  Math.PI *
+                    Math.max(
+                      0,
+                      Math.min(1, (time - stop.start - flightTime) / Math.max(0.5, stop.end - stop.start - flightTime)),
+                    ),
+                )) +
+            ')',
+          transformOrigin: '25% 50%',
+        }}
+      />
       {inFlight && (
         <Img
           src={media('from-' + i + '.jpg', rendering)}
@@ -232,6 +309,9 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
         </div>
       </div>
       {!inFlight && i > 0 && <Trail idx={i} stops={stops} />}
+      {inFlight && stop.walk?.steps?.length > 0 && (
+        <RouteCard walk={stop.walk} progress={Math.max(0, Math.min(1, local / flightTime))} target={primary} />
+      )}
       {!stop.mapOnly && (
         <>
           <svg width="1280" height="720" style={{ position: 'absolute', inset: 0, opacity: visible }}>
@@ -259,14 +339,15 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
               mix ? effect : opening < 1 ? 'arrival' : closing < 1 ? 'departure' : 'steady'
             }
           >
+            {mix && effect?.startsWith('city-') && <CityPhotoInk p={p} mode={effect}/>}
             {layers.map(({ s, k }) => {
               const incoming = k === index,
                 outgoing = k < index;
               return (
                 <Sequence key={k} from={Math.ceil(s.start * fps)} premountFor={Math.ceil(1.2 * fps)}>
                   <AbsoluteFill
-                    data-outgoing={outgoing ? s.file : undefined}
-                    data-incoming={incoming ? s.file : undefined}
+                    data-outgoing={outgoing ? (s.file ?? s.kind) : undefined}
+                    data-incoming={incoming ? (s.file ?? s.kind) : undefined}
                     style={incoming ? inStyle : outgoing ? {} : { opacity: 0 }}
                   >
                     <Photo s={s} Shot={Shot} map={map} fps={fps} />

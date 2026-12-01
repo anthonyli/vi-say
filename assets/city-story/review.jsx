@@ -7,6 +7,7 @@ import {transitionStyle} from '../remotion/cartoon-motion.mjs';
 import {glTransitionPreset} from '../remotion/gl-transitions.mjs';
 import GLScenePair from '../remotion/src/gl-transition.jsx';
 import './city-map.js';
+import {ParticleArrival} from './city-motion.jsx';
 import {NationalMap} from './national-map.jsx';
 import {CityRoute} from './route-bubble.jsx';
 import {routeInk} from './route-palette.js';
@@ -35,7 +36,7 @@ function Shot({shot, map, fps, hideLabel=false}) {
     : 'translateX('+((travel-.5)*1.6)+'%) scale('+(.935+.045*travel)+')';
   return <AbsoluteFill style={{background:'#102020',overflow:'hidden'}}>
     {shot.introFile ? <Video muted src={media(shot.introFile,isRendering)} style={full}/> :
-      shot.national3d ? <NationalMap map={map} elapsed={elapsed} duration={shot.end-shot.start}/> :
+      shot.national3d ? <NationalMap map={map} elapsed={elapsed} duration={(shot.end-shot.start)*(shot.particleColors ? .68 : 1)}/> :
       shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={elapsed}/> :
       shot.kind === 'video' ? <Video muted {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={style}/> :
       <Img data-photo-motion={shot.pictureEffect} src={media(shot.file,isRendering)} style={{...style,transform:motion}}/>}
@@ -97,14 +98,29 @@ function CityFilm({shots, captions, map, fps, routeStops, reveals=[], credits, i
   const {isRendering} = useRemotionEnvironment();
   const index = shots.findIndex(s => frame < Math.ceil(s.end*fps));
   const shot = shots[index];
+  const opening=shots[0];
+  const introEnd=opening.introEnd ?? 0;
+  const blendSeconds=Math.min(.44,Math.max(0,introEnd-opening.end));
+  const showTrack=time>=introEnd-blendSeconds;
+  const Video=isRendering ? OffthreadVideo : Html5Video;
+  const particleStart=opening.end*.55;
+  const particleProgress=(time-particleStart)/(opening.end-particleStart);
   const onRoute = !!(shot && routeStops?.length && time >= routeStops[0].start);
   const cue = captionAtTime(captions,time);
   const group = reveals.find(g => time>=g.start && time<g.end);
   const showCredits = !imagesOnly && credits && time>=credits.start;
   return <AbsoluteFill style={{background:'#102020',color:'white',overflow:'hidden',fontFamily:'system-ui,sans-serif'}}>
     {!imagesOnly && <Html5Audio src={media('narration.wav',isRendering)}/>}
-    {onRoute && !showCredits && <CityRoute time={time} stops={routeStops} fps={fps} shot={shot} prior={shots[index-1]} shots={shots} index={index} rendering={isRendering} media={media} Shot={Shot} map={map}/>}
-    {shot && !onRoute && !showCredits && <SceneTrack shots={shots} index={index} frame={frame} map={map} fps={fps}/>}
+    {showTrack && onRoute && !showCredits && <CityRoute time={time} stops={routeStops} fps={fps} shot={shot} prior={shots[index-1]} shots={shots} index={index} rendering={isRendering} media={media} Shot={Shot} map={map}/>}
+    {showTrack && shot && !onRoute && !showCredits && <SceneTrack shots={shots} index={index} frame={frame} map={map} fps={fps}/>}
+    {time<introEnd && <Video data-city-approved-intro="" muted src={media(opening.introFile,isRendering)}
+      style={{...full,position:'absolute',opacity:blendSeconds ? Math.min(1,(introEnd-time)/blendSeconds) : 1}}/>}
+    {opening.particleColors && particleProgress>0 && particleProgress<1 &&
+      <AbsoluteFill style={{background:'rgba(4,17,28,'+Math.min(.93,particleProgress*2)+')'}}>
+        <ParticleArrival colors={opening.particleColors} progress={particleProgress}/>
+        <Img src={media(opening.particleFile,isRendering)} style={{...full,objectFit:'cover',
+          position:'absolute',opacity:Math.min(1,Math.max(0,(particleProgress-.78)/.21))}}/>
+      </AbsoluteFill>}
     {!imagesOnly && group?.style === 'place-name' && !showCredits && <>
       {shot.kind !== 'map' && <AbsoluteFill style={{background:'linear-gradient(90deg,rgba(25,17,11,.68),transparent 62%)'}}/>}
       <div data-city-reveal="" style={{position:'absolute',...(shot.kind === 'map' ? {right:72,bottom:150,textAlign:'right'} : {left:76,top:222}),

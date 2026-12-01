@@ -9,7 +9,7 @@
     }
     body {
       margin: 0;
-      background: #15282b;
+      background: radial-gradient(1200px 600px at 50% -10%, #20403f, #15282b 60%);
       color: #f1f4e8;
       font:
         16px/1.5 'PingFang SC',
@@ -19,12 +19,11 @@
     main {
       max-width: 1450px;
       margin: auto;
-      padding: 18px clamp(12px, 3vw, 44px);
+      padding: 18px clamp(12px, 3vw, 44px) 28px;
     }
-    header,
-    .controls {
+    header {
       display: flex;
-      align-items: center;
+      align-items: baseline;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
@@ -34,42 +33,111 @@
         600 30px 'Songti SC',
         serif;
       margin: 8px 0 14px;
+      letter-spacing: 0.04em;
     }
     a {
       color: #a2e2d8;
     }
-    button,
-    select {
-      padding: 7px 13px;
-      background: #234246;
-      color: #eff8ef;
-      border: 1px solid #63847e;
-      border-radius: 6px;
-      font: inherit;
-      cursor: pointer;
-    }
-    .controls {
-      justify-content: flex-start;
-      margin: 14px 0;
+    .frame {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow:
+        0 18px 50px #0007,
+        0 0 0 1px #ffffff1a;
     }
     .view {
       aspect-ratio: 16/9;
-      border-radius: 9px;
-      overflow: hidden;
-      background: #cbd9d1;
+      background: #c9d0ad;
       touch-action: none;
       cursor: grab;
+      color: #26413e;
+      display: grid;
+      place-items: center;
+    }
+    .view:active {
+      cursor: grabbing;
     }
     .view canvas {
       display: block;
       width: 100%;
       height: 100%;
     }
+    .hud {
+      position: absolute;
+      left: 16px;
+      top: 14px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: #102523cc;
+      backdrop-filter: blur(6px);
+      font-size: 15px;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      transition: opacity 0.3s;
+    }
+    .hud b {
+      font-weight: 600;
+      color: #aef3e5;
+    }
+    .tourbar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 4px;
+      background: #ffffff22;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    .tourbar i {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: #7ff1e0;
+    }
+    .touring .tourbar {
+      opacity: 1;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 14px 0 8px;
+    }
+    button,
+    select {
+      padding: 8px 15px;
+      background: #234246;
+      color: #eff8ef;
+      border: 1px solid #63847e;
+      border-radius: 999px;
+      font: inherit;
+      cursor: pointer;
+      transition:
+        background 0.2s,
+        transform 0.15s;
+    }
+    button:hover,
+    select:hover {
+      background: #2d5558;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    button.primary {
+      background: #1f8f87;
+      border-color: #7ff1e0;
+    }
+    button.primary:hover {
+      background: #26a79e;
+    }
     small {
       color: #bfd0c8;
     }
-    .view:active {
-      cursor: grabbing;
+    .hint {
+      flex-basis: 100%;
     }
     button:focus-visible,
     select:focus-visible,
@@ -77,68 +145,138 @@
       outline: 3px solid #8af1e3;
       outline-offset: 2px;
     }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition: none !important;
+      }
+    }
   </style>
   <main>
     <header>
       <h1>{{CITY}} · 城市全景</h1>
       <a href="./index.html">返回有声预览</a>
     </header>
-    <div class="view" tabindex="0" aria-label="{{CITY}}三维地图，方向键旋转，加减键缩放">
-      正在加载三维模型…
+    <div class="frame">
+      <div class="view" tabindex="0" aria-label="{{CITY}}三维地图，方向键旋转，加减键缩放，空格播放路线漫游">
+        正在加载三维模型…
+      </div>
+      <div class="hud" aria-live="polite"></div>
+      <div class="tourbar"><i></i></div>
     </div>
     <div class="controls">
+      <button id="tour" class="primary">▶ 路线漫游</button>
       <label
         >地点
         <select id="station">
           <option value="-1">全程路线</option>
         </select></label
-      ><button id="out">缩小</button><button id="in">放大</button><button id="reset">回到全景</button
-      ><small>点击地名查看近景，拖动旋转，Shift＋拖动平移，滚轮缩放</small>
+      ><button id="out">缩小</button><button id="in">放大</button><button id="reset">回到全景</button>
+      <small class="hint"
+        >拖动旋转，Shift＋拖动或右键拖动平移，滚轮缩放，点击地名飞过去；空格播放或暂停漫游，Home 回全景。</small
+      >
     </div>
-    <small>{{CREDIT}}　建筑高度与地形起伏为示意。</small>
+    <small>{{CREDIT}} 建筑高度与地形起伏为示意；沿街补充的房屋为示意。</small>
   </main>
   <script src="./media/texture.js"></script>
   <script src="./media/model-data.js"></script>
   <script src="./media/panorama.js"></script>
   <script>
     const view = document.querySelector('.view'),
+      frameBox = document.querySelector('.frame'),
       selector = document.querySelector('#station'),
-      info = window.viewInfo;
+      hud = document.querySelector('.hud'),
+      bar = document.querySelector('.tourbar i'),
+      tourButton = document.querySelector('#tour'),
+      info = window.viewInfo,
+      reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const MIN = 23,
+      MAX = info.overviewRange * 2.2;
+    // `cur` is what is on screen, `goal` is where input wants it; every frame eases cur toward goal.
+    const cur = { fx: 0, fz: 0, bearing: 0, tilt: 1.03, dist: info.overviewRange * 1.35 };
+    const goal = { ...cur, dist: info.overviewRange };
     let i = -1,
-      bearing = 0,
-      tilt = 1.03,
-      distance = info.overviewRange,
       point = null,
       down = null,
-      frame = 0,
-      panX = 0,
-      panZ = 0;
+      dragging = false,
+      spin = 0,
+      raf = 0,
+      last = 0,
+      tour = null,
+      shown = null;
+    const home = window.focusOf(-1);
+    cur.fx = goal.fx = home.x;
+    cur.fz = goal.fz = home.z;
+
+    const near = () =>
+      Math.abs(cur.fx - goal.fx) +
+        Math.abs(cur.fz - goal.fz) +
+        Math.abs(cur.bearing - goal.bearing) * 60 +
+        Math.abs(cur.tilt - goal.tilt) * 60 +
+        Math.abs(Math.log(cur.dist / goal.dist)) * 200 <
+      0.4;
+    function label() {
+      const text =
+        i === -1 ? '全程路线' : i < -1 ? info.landmarks[-i - 2] : info.stops[i].label;
+      if (shown !== text) {
+        hud.innerHTML = '<b>' + (i < -1 ? '特色建筑' : i === -1 ? '城市全景' : '第 ' + (i + 1) + ' 站') + '</b> · ' + text;
+        shown = text;
+      }
+    }
     function draw() {
-      frame = 0;
+      const active = i < 0 ? info.stops.length - 1 : i;
+      const canvas = window.panoramaAt(cur.fx, cur.fz, cur.bearing, cur.tilt, cur.dist, active, i === -1 && cur.dist > 500);
+      if (view.firstChild !== canvas) view.replaceChildren(canvas);
+      view.dataset.station = i;
+      view.dataset.range = cur.dist.toFixed(1);
+    }
+    function wake() {
+      if (!raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    }
+    function frame(now) {
+      raf = 0;
       if (!window.ready()) {
-        frame = requestAnimationFrame(draw);
+        raf = requestAnimationFrame(frame);
         return;
       }
-      view.replaceChildren(window.panorama(i, bearing, tilt, distance, panX, panZ));
-      view.dataset.station = i;
-      view.dataset.range = distance.toFixed(1);
-    }
-    function update() {
-      if (!frame) frame = requestAnimationFrame(draw);
+      const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+      last = now;
+      if (tour) return drawTour(now);
+      if (spin && !dragging) {
+        goal.bearing += spin * dt;
+        spin *= Math.exp(-dt * 3.2);
+        if (Math.abs(spin) < 0.01) spin = 0;
+      }
+      const k = reduce ? 80 : dragging ? 24 : 6.5,
+        a = 1 - Math.exp(-dt * k);
+      cur.fx += (goal.fx - cur.fx) * a;
+      cur.fz += (goal.fz - cur.fz) * a;
+      cur.bearing += (goal.bearing - cur.bearing) * a;
+      cur.tilt += (goal.tilt - cur.tilt) * a;
+      cur.dist *= Math.exp(Math.log(goal.dist / cur.dist) * a);
+      draw();
+      label();
+      if (!near() || spin) raf = requestAnimationFrame(frame);
+      else Object.assign(cur, goal), draw();
     }
     function select(value) {
+      stopTour();
       i = Number(value);
       selector.value = String(i);
-      panX = 0;
-      panZ = 0;
-      bearing = i < 0 ? 0 : 0.46;
-      tilt = i === -1 ? 1.03 : 0.69;
-      distance = i === -1 ? info.overviewRange : i < -1 ? 68 : info.stops[i].range;
-      update();
+      const o = window.focusOf(i);
+      goal.fx = o.x;
+      goal.fz = o.z;
+      goal.bearing = i < 0 ? 0 : 0.46;
+      goal.tilt = i === -1 ? 1.03 : 0.69;
+      goal.dist = i === -1 ? info.overviewRange : i < -1 ? 68 : info.stops[i].range;
+      // Keep the camera turn short: take the nearer way round.
+      cur.bearing = goal.bearing + Math.atan2(Math.sin(cur.bearing - goal.bearing), Math.cos(cur.bearing - goal.bearing));
+      wake();
     }
-    info.stops.forEach((s, k) => {
-      selector.add(new Option(s.label, k));
-    });
+    info.stops.forEach((s, k) => selector.add(new Option(s.label, k)));
     const buildings = document.createElement('optgroup');
     buildings.label = '特色建筑';
     info.landmarks.forEach((name, k) => buildings.append(new Option(name, -2 - k)));
@@ -146,8 +284,9 @@
     selector.onchange = () => select(selector.value);
     document.querySelector('#reset').onclick = () => select(-1);
     function zoom(f) {
-      distance = Math.max(23, Math.min(info.overviewRange * 2.2, distance * f));
-      update();
+      stopTour();
+      goal.dist = clamp(goal.dist * f, MIN, MAX);
+      wake();
     }
     document.querySelector('#in').onclick = () => zoom(0.72);
     document.querySelector('#out').onclick = () => zoom(1.4);
@@ -155,65 +294,126 @@
       'wheel',
       (e) => {
         e.preventDefault();
-        zoom(Math.exp(Math.max(-0.75, Math.min(0.75, e.deltaY * 0.0013))));
+        zoom(Math.exp(clamp(e.deltaY * 0.0013, -0.75, 0.75)));
       },
       { passive: false },
     );
     view.oncontextmenu = (e) => e.preventDefault();
+
+    // ---- Route tour: the same camera work the film uses, played live. ----
+    const LEG = 6.5,
+      HOLD = 0.9,
+      INTRO = 3.2;
+    function sequence() {
+      let t = 0;
+      const out = [];
+      info.stops.forEach((s, k) => {
+        const dur = k === 0 ? INTRO : LEG;
+        out.push({ k, from: k === 0 ? 0.53 : 0, to: 1, start: t, dur });
+        t += dur + HOLD;
+      });
+      return { segments: out, total: t - HOLD };
+    }
+    function startTour() {
+      tour = { ...sequence(), t0: performance.now() };
+      frameBox.classList.add('touring');
+      tourButton.textContent = '⏸ 暂停漫游';
+      wake();
+    }
+    function stopTour(finish = false) {
+      if (!tour) return;
+      const seg = tour.segments.findLast((s) => s.start <= (performance.now() - tour.t0) / 1000) ?? tour.segments[0];
+      tour = null;
+      frameBox.classList.remove('touring');
+      tourButton.textContent = '▶ 路线漫游';
+      bar.style.width = '0';
+      // Hand the camera back at the stop we were on so the next move starts from there.
+      const o = window.focusOf(seg.k);
+      Object.assign(cur, { fx: o.x, fz: o.z, bearing: 0.46, tilt: 0.69, dist: info.stops[seg.k].range });
+      Object.assign(goal, cur);
+      i = seg.k;
+      selector.value = String(i);
+      if (finish) select(-1);
+      else draw();
+    }
+    function drawTour(now) {
+      const elapsed = (now - tour.t0) / 1000;
+      if (elapsed >= tour.total) return stopTour(true);
+      const seg = tour.segments.findLast((s) => s.start <= elapsed);
+      const p = clamp((elapsed - seg.start) / seg.dur, 0, 1);
+      const canvas = window.tourShot(seg.k, seg.from + (seg.to - seg.from) * p);
+      if (view.firstChild !== canvas) view.replaceChildren(canvas);
+      i = seg.k;
+      selector.value = String(i);
+      label();
+      bar.style.width = (elapsed / tour.total) * 100 + '%';
+      raf = requestAnimationFrame(frame);
+    }
+    tourButton.onclick = () => (tour ? stopTour() : startTour());
+
+    // ---- Pointer input ----
     view.onpointerdown = (e) => {
+      stopTour();
       down = point = [e.clientX, e.clientY];
+      dragging = true;
+      spin = 0;
       view.setPointerCapture(e.pointerId);
     };
     view.onpointermove = (e) => {
       if (!point) return;
+      const box = view.getBoundingClientRect();
       if (e.shiftKey || e.buttons === 2) {
-        const sx = ((point[0] - e.clientX) * distance) / view.clientWidth,
-          sz = ((point[1] - e.clientY) * distance) / view.clientHeight;
-        panX += sx * Math.cos(bearing) + sz * Math.sin(bearing);
-        panZ += -sx * Math.sin(bearing) + sz * Math.cos(bearing);
+        const sx = ((point[0] - e.clientX) * cur.dist) / box.width,
+          sz = ((point[1] - e.clientY) * cur.dist) / box.height;
+        goal.fx += sx * Math.cos(cur.bearing) + sz * Math.sin(cur.bearing);
+        goal.fz += -sx * Math.sin(cur.bearing) + sz * Math.cos(cur.bearing);
       } else {
-        bearing += (point[0] - e.clientX) * 0.007;
-        tilt = Math.max(0.21, Math.min(1.49, tilt + (e.clientY - point[1]) * 0.005));
+        const db = (point[0] - e.clientX) * 0.007;
+        goal.bearing += db;
+        goal.tilt = clamp(goal.tilt + (e.clientY - point[1]) * 0.005, 0.21, 1.49);
+        spin = db * 40;
       }
       point = [e.clientX, e.clientY];
-      update();
+      wake();
     };
     view.onpointercancel = () => {
       down = point = null;
+      dragging = false;
     };
     view.onpointerup = (e) => {
-      if (
-        down &&
-        Math.hypot(down[0] - e.clientX, down[1] - e.clientY) < 4 &&
-        !e.shiftKey &&
-        e.button === 0
-      ) {
+      dragging = false;
+      if (down && Math.hypot(down[0] - e.clientX, down[1] - e.clientY) < 4 && !e.shiftKey && e.button === 0) {
+        spin = 0;
         const box = view.getBoundingClientRect(),
           x = ((e.clientX - box.left) / box.width) * 1280,
           y = ((e.clientY - box.top) / box.height) * 720;
-        const hit = window.mapHits?.find(
-          (h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h,
-        );
+        const hit = window.mapHits?.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
         if (hit) select(hit.target);
-      }
+      } else if (!reduce) {
+        // Release with a little momentum so the turn eases out instead of stopping dead.
+        spin = clamp(spin, -3, 3);
+        wake();
+      } else spin = 0;
       down = point = null;
     };
     view.onkeydown = (e) => {
-      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', 'Home'].includes(e.key))
-        return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        return tour ? stopTour() : startTour();
+      }
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', 'Home'].includes(e.key)) return;
       e.preventDefault();
       if (e.key === 'Home') select(-1);
       else if (e.key === '+' || e.key === '=') zoom(0.8);
       else if (e.key === '-') zoom(1.2);
       else {
-        bearing += e.key === 'ArrowLeft' ? -0.18 : e.key === 'ArrowRight' ? 0.18 : 0;
-        tilt = Math.max(
-          0.21,
-          Math.min(1.49, tilt + (e.key === 'ArrowUp' ? 0.09 : e.key === 'ArrowDown' ? -0.09 : 0)),
-        );
-        update();
+        stopTour();
+        goal.bearing += e.key === 'ArrowLeft' ? -0.18 : e.key === 'ArrowRight' ? 0.18 : 0;
+        goal.tilt = clamp(goal.tilt + (e.key === 'ArrowUp' ? 0.09 : e.key === 'ArrowDown' ? -0.09 : 0), 0.21, 1.49);
+        wake();
       }
     };
-    update();
+    // Open with a slow settle from slightly farther out rather than a hard first frame.
+    wake();
   </script>
 </html>

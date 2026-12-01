@@ -12,6 +12,7 @@ export function annotate(
   range,
   portion = 1,
   hits = null,
+  trail = null,
 ) {
   const wide = mode === 'wide',
     free = mode === 'free',
@@ -64,6 +65,8 @@ export function annotate(
       )
         continue;
       if (mode === 'near' && (x + w > 383 || y > 440 || y < 79)) continue;
+      // Keep labels clear of the route card (left column) while the camera is travelling.
+      if (mode === 'flight' && trail && x < 345 && y + h > 100 && y < 430) continue;
       used.push([x, y, x + w, y + h]);
       if (hits && target !== null) hits.push({ x, y, w, h, target });
       if (road) {
@@ -88,40 +91,45 @@ export function annotate(
   }
   const end = wide ? stops.length - 1 : index;
   for (let i = 1; i <= end; i++) {
-    const a = points[i - 1],
-      b = points[i],
-      f = i === index && !wide ? portion : 1;
-    const path = [];
-    for (let j = 0; j <= 36; j++) {
-      const t = (j * f) / 36,
-        x = a.x + (b.x - a.x) * t,
-        z = a.z + (b.z - a.z) * t;
-      path.push(
-        project(ground(x, z, 1.2 + Math.sin(Math.PI * t) * Math.min(38, a.distanceTo(b) * 0.043))),
-      );
-    }
+    const f = i === index && !wide ? portion : 1;
+    // The route hugs the ground (and the roads when a network is supplied); no flight arcs inside the city.
+    const raw = trail
+      ? trail(i, f)
+      : Array.from({ length: 37 }, (_, j) => [
+          points[i - 1].x + (points[i].x - points[i - 1].x) * ((j * f) / 36),
+          points[i - 1].z + (points[i].z - points[i - 1].z) * ((j * f) / 36),
+        ]);
+    const path = raw.map(([x, z]) => project(ground(x, z, 0.9)));
     const active = i === index && !wide;
     ctx.save();
-    ctx.setLineDash(active ? [9, 6] : []);
+    ctx.setLineDash([]);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     // The pale city terrain needs a narrow dark keyline under the opening's cyan.
-    lines(path, routeInk.edge, active ? 5.4 : 3.8);
+    // Far shots would reduce a fixed-width line to a hair, so the stroke grows with the camera distance.
+    const thick = Math.max(1, Math.min(3.2, range / 260));
+    lines(path, routeInk.edge, (active ? 6.6 : 4.4) * thick);
     if (active) {
       ctx.shadowColor = routeInk.glow;
-      ctx.shadowBlur = 3;
+      ctx.shadowBlur = 9;
     }
-    lines(path, active ? routeInk.flight : routeInk.history, active ? 2.8 : 2.1);
+    lines(path, active ? routeInk.flight : routeInk.history, (active ? 3.6 : 2.5) * thick);
     ctx.restore();
     if (active && portion > 0 && portion < 1) {
       const tip = path.at(-1);
       if (ok(tip)) {
         const [x, y] = tip;
         ctx.save();
-        const halo = ctx.createRadialGradient(x, y, 1, x, y, 15);
+        const halo = ctx.createRadialGradient(x, y, 1, x, y, 24);
         halo.addColorStop(0, routeInk.highlight);
         halo.addColorStop(0.28, routeInk.halo);
         halo.addColorStop(1, '#37e6ff00');
         ctx.fillStyle = halo;
-        ctx.fillRect(x - 15, y - 15, 30, 30);
+        ctx.fillRect(x - 24, y - 24, 48, 48);
+        ctx.beginPath();
+        ctx.arc(x, y, 4.2, 0, 2 * Math.PI);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
         ctx.restore();
       }
     }

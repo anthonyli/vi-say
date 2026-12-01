@@ -60,7 +60,9 @@ export async function buildRoute(model, target, require, browser, city) {
       Buffer.from(await page.evaluate(() => window.exportCity()), 'base64'),
     );
     for (const [i, stop] of model.stops.entries()) {
-      const fps = 30,
+      if (stop.approvedView) continue;
+      // Match the preview timeline so camera moves are not resampled at playback.
+      const fps = Math.max(30, Math.min(60, Math.round(model.fps || 30))),
         count = Math.max(2, Math.ceil(stop.flightSeconds * fps));
       for (let frame = 0; frame < count; frame++) {
         const base64 = await page.evaluate(

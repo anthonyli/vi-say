@@ -12,7 +12,7 @@ import tempfile
 import wave
 
 from city_captions import export as export_captions
-from city_editorial import check_opening_invitation, script_coverage, story_review
+from city_editorial import check_forbidden_mentions, check_opening_invitation, script_coverage, story_review
 from render_captions import finite, validate_captions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -280,22 +280,60 @@ def build_review(plan_file, output):
         if not (base / route_file).is_file():
             raise ValueError(f'三维城市路线缺少 {route_file}，请先准备本期路线与地形')
         shots[0]['national3d'] = True
+        from city_motion import particle_colors
         intro = plan.get('intro_video')
+        if plan.get('intro_video_end') is not None and not intro:
+            raise ValueError('intro_video_end 需要已确认的 intro_video')
         if intro:
             src = (base / intro).resolve()
             if not src.is_file():
                 raise ValueError(f'缺少三维全国地图开场影片：{src}')
-            assets[src] = 'national-intro' + src.suffix.lower()
+            assets.setdefault(src, 'national-intro' + src.suffix.lower())
             shots[0]['introFile'] = assets[src]
+            if 'intro_video_end' in plan:
+                end = finite(plan['intro_video_end'], 'intro_video_end')
+                if not shots[0]['end'] <= end <= shots[1]['end']:
+                    raise ValueError('开场结束时间须在首个实景镜头内')
+                shots[0]['introEnd'] = end
+        elif plan.get('particle_subject') or shots[1]['kind'] == 'image':
+            subject = (base / (plan.get('particle_subject') or plan['shots'][1]['image'])).resolve(strict=True)
+            shots[0]['particleColors'] = particle_colors(subject)
+            if subject not in assets:
+                assets[subject] = f'{len(assets):04d}{subject.suffix.lower()}'
+            shots[0]['particleFile'] = assets[subject]
         from city_route import load_route
         model, texture = load_route(base, route_file, shots, cue_starts, fps)
+        # A revision can keep an individually art-directed station (including a landmark model).
+        # Use the same three media names as an automatically baked flight and its bookends.
+        approved_views = []
+        for i, stop in enumerate(model['stops']):
+            view = stop.pop('approved_view', None)
+            if view is None:
+                continue
+            if not isinstance(view, dict) or set(view) != {'from', 'stop', 'hop'}:
+                raise ValueError('approved_view 需要 from、stop 两张 JPEG 和 hop MP4')
+            for key in ('from', 'stop', 'hop'):
+                src = ((base / route_file).parent / view[key]).resolve(strict=True)
+                suffix = '.mp4' if key == 'hop' else '.jpg'
+                if src.suffix.lower() not in (('.jpg','.jpeg') if suffix == '.jpg' else ('.mp4',)):
+                    raise ValueError(f'站点 {key} 需要 {suffix}：{src.name}')
+                approved_views.append([str(src), f'{key}-{i}{suffix}'])
+            stop['approvedView'] = True
         arrivals = {stop['start'] for stop in model['stops']}
-        for i, (shot, entry) in enumerate(zip(shots[1:], plan['shots'][1:])):
-            effect = entry.get('transition')
-            if effect not in (None, 'dissolve', 'feather') and shot['start'] not in arrivals:
-                raise ValueError(f"三维同站换镜支持 dissolve 或 feather：{shot['start']} 秒")
-            shot['photoTransition'] = shot['transition'] = (
-                effect if effect in ('dissolve','feather') else ('dissolve','feather')[i % 2])
+        photo_changes = 0
+        for shot, entry in zip(shots[1:], plan['shots'][1:]):
+            effect = entry.get('photo_transition', entry.get('transition'))
+            choices = ('dissolve', 'feather', 'city-wave', 'city-arch')
+            if 'photo_transition' in entry and effect not in choices:
+                raise ValueError('未知三维照片转场：' + str(effect))
+            if effect is not None and effect not in choices and shot['start'] not in arrivals:
+                raise ValueError(f"三维同站换镜请使用照片转场：{shot['start']} 秒")
+            default_effect = ('city-wave', 'feather', 'city-arch')[photo_changes % 3]
+            if shot['start'] in arrivals:
+                default_effect = 'feather' if model['stops'][0]['start'] == shot['start'] else 'dissolve'
+            shot['photoTransition'] = shot['transition'] = effect if effect in choices else default_effect
+            if shot['start'] not in arrivals:
+                photo_changes += 1
 
     transitions = [s['transition'] for s in shots[1:]]
     if report['scope'] == 'full' and len(transitions) >= 3 and len(set(transitions)) == 1:
@@ -308,6 +346,19 @@ def build_review(plan_file, output):
         if model:
             model['stops'][-1]['end'] = credits['start']
         duration = credits['end']
+    labels = [plan['title'], *(shot['label'] for shot in shots)]
+    for group in reveals:
+        labels.extend([group['title'], *(item['text'] for item in group['items'])])
+    if model:
+        labels.extend(stop['label'] for stop in model['stops'])
+        for kind in ('roads', 'landmarks'):
+            labels.extend(row.get('name', '') for row in model['annotations'][kind])
+    if credits:
+        labels.extend(credits['lines'])
+    for label in labels:
+        if re.match(r'^\s*[【\[]?(口播提示|导演提示|画面提示|待补图|待配图)(?:[：:】\]]|$)', label):
+            raise ValueError(f'制作提示请移出口播画面：{label}')
+    check_forbidden_mentions(plan, labels)
     doc = dict(reveals=reveals, credits=credits, title=plan['title'], fps=fps, duration=duration, shots=shots, captions=captions, map=config)
     if plan.get('caption_mode') == 'spoken':
         if not aligned.get('audio_sha256') or not aligned.get('characters'):
@@ -320,6 +371,9 @@ def build_review(plan_file, output):
         data = tmp/'build.json'
         media = [[str(p), name] for p,name in assets.items()]
         if model:
+            from city_motion import overview_maps
+            media.extend(approved_views)
+            media.extend(overview_maps(model, texture, tmp))
             doc['routeStops'] = model['stops']
             media.append([str(texture), 'terrain-texture'])
         data.write_text(json.dumps(dict(doc=doc, assets=media, model=model),

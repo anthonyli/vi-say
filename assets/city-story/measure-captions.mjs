@@ -94,6 +94,38 @@ export async function checkCityPictures() {
     issues.push(description+'（第 '+frame+' 帧）');
   };
   const loaded=img=>img?.complete && img.naturalWidth>0;
+  const opening=shots[0];
+  if(opening.particleColors && opening.end*fps>=4){
+    const f=Math.floor(opening.end*fps*.82);
+    await seek(f,()=>{
+      const canvas=document.querySelector('[data-city-particles]');
+      return canvas?.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some(n=>n>0);
+    },'开场未显示本期粒子图像');
+  }
+  if(opening.introFile){
+    const length=opening.introEnd ?? opening.end;
+    await seek(Math.ceil(length*fps)-1,()=>{
+      const video=[...document.querySelectorAll('video')].find(v=>v.currentSrc.split('#')[0].endsWith('/'+opening.introFile));
+      return video?.readyState>=2 && !video.error && video.duration+0.001>=length &&
+        Math.abs(video.currentTime-(Math.ceil(length*fps)-1)/fps)<.15;
+    },'已确认的开场影片未覆盖指定时段');
+  }
+  for(const [i,stop] of routeStops.entries()){
+    if(stop.approvedView){
+      const start=Math.ceil(stop.start*fps), last=start+Math.ceil(stop.flightSeconds*fps)-1;
+      if(last>=Math.ceil((opening.introEnd ?? 0)*fps)){
+        await seek(last,()=>{
+          const movie=[...document.querySelectorAll('video')].find(v=>v.currentSrc.split('#')[0].endsWith('/hop-'+i+'.mp4'));
+          return movie?.readyState>=2 && !movie.error && movie.duration+.001>=stop.flightSeconds;
+        },'已确认的站点影片未覆盖指定时段 '+stop.label);
+      }
+    }
+    if(!stop.overview)continue;
+    await seek(Math.ceil(stop.start*fps)+Math.floor(stop.flightSeconds*fps/2),()=>{
+      const view=document.querySelector('[data-distance-route="'+i+'"]');
+      return [...view?.querySelectorAll('img') ?? []].some(img=>loaded(img) && img.src.endsWith('/'+stop.overview.file));
+    },'未显示沿路总览 '+stop.label);
+  }
   for(const [i,s] of shots.entries()){
     if(!i)continue;
     const start=Math.ceil(s.start*fps),end=Math.ceil(s.end*fps);
@@ -110,7 +142,9 @@ export async function checkCityPictures() {
     }
     if(s.kind==='image'){
       const t=arrive ? Math.min(end-1,Math.ceil((s.start+stop.flightSeconds+.4)*fps)) : end-1;
-      await seek(t,()=>{
+      const visible=Math.max(t,Math.ceil((opening.introEnd ?? 0)*fps));
+      if(visible>=end)continue;
+      await seek(visible,()=>{
         const img=(stop?bubble()?.querySelector('[data-incoming]'):flat())?.querySelector('img[data-photo-motion]');
         return loaded(img) && img.style.transform && img.src.endsWith('/'+s.file);
       },'没有显示本镜的运动照片 '+s.file);
@@ -118,12 +152,12 @@ export async function checkCityPictures() {
     if(arrive || (s.kind!=='image' && shots[i-1].kind!=='image'))continue;
     const effect=stop?s.photoTransition:s.transition;
     if(effect==='cut')continue; // Only a continuation of the identical asset may cut.
-    if(!['dissolve','feather'].includes(effect)){
+    if(!['dissolve','feather','city-wave','city-arch'].includes(effect)){
       const duration=s.transitionFrames ?? Math.min(end-start,Math.round((effect==='door'?.46:.65)*fps));
       await seek(start+Math.floor(duration/2),()=>{
         if(s.transitionClip){
           const clip=flat()?.querySelector('video');
-          return clip?.readyState>=2 && !clip.error && clip.currentSrc.endsWith('/'+s.transitionClip);
+          return clip?.readyState>=2 && !clip.error && clip.currentSrc.split('#')[0].endsWith('/'+s.transitionClip);
         }
         return flat()?.querySelector('[data-city-before]') && flat()?.querySelector('[data-city-effect]');
       },'未播放指定图片转场 '+effect+' '+s.start);
@@ -135,6 +169,7 @@ export async function checkCityPictures() {
       const current=stop?bubble()?.querySelector('[data-incoming]'):flat();
       const old=stop?bubble()?.querySelector('[data-outgoing]'):document.querySelector('[data-city-layer="'+(i-1)+'"]');
       if(!old || !current || [...current.querySelectorAll('img[data-photo-motion]'),...old.querySelectorAll('img[data-photo-motion]')].some(img=>!loaded(img)))return false;
+      if(effect.startsWith('city-')) return !!current.style.clipPath && !!bubble()?.querySelector('[data-photo-ink]');
       return effect==='feather'?Boolean(current.style.maskImage):Number(current.style.opacity)>0 && Number(current.style.opacity)<1;
     },'换图中段缺少前后两层 '+s.start);
   }

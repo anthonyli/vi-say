@@ -2,12 +2,12 @@
 import json
 import math
 import struct
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import wave
+import zipfile
 from pathlib import Path
 from PIL import Image
 
@@ -36,7 +36,12 @@ class CityRouteReview(unittest.TestCase):
             mp=write('map.json',dict(current=dict(id='1',name='本城',coords=coord(60,60)),provinceId=1,country=area,districts=area,footprints=write('hist.json',[])))
             stops=[dict(start=t,label=label,lon=coord(x,x)[0],lat=coord(x,x)[1],flightSeconds=.25,range=70) for x,t,label in [(20,1,'古桥'),(60,3,'钟楼')]]
             spec=dict(stops=stops,texture='green.png',attribution='测试用人工几何',annotations=write('labels.json',dict(roads=[dict(name='河街',path=[[0,20],[90,20]])],landmarks=[dict(name='老钟楼',xz=[60,60])])),terrain=write('terrain.json',dict(w=100,h=100,x=8,y=8,size=256,zoom=4,gw=2,gh=2,dem=[0,1,2,3],buildings=[[12,[[50,50],[50,70],[70,70],[70,50]]]])))
+            spec['network'] = write('roads.json', dict(
+                roads=[dict(cls='primary', path=[[20,20],[60,20],[60,60]])],
+                water=[[[0,80],[10,90],[4,97]]]))
+            spec['routeSpeed'] = 2
             plan=dict(scope='excerpt',title='三维测试',fps=24,map=mp,audio='a.wav',captions=write('caps.json',dict(captions=[dict(start=.1,end=4.8,text='走过钟楼。',en='Visit the tower.')])),route3d=write('route.json',spec),shots=[dict(start=0,map='intro'),dict(start=1,image='red.png'),dict(start=2,image='blue.png',transition='dissolve'),dict(start=3,image='green.png')])
+            plan['shots'][2]['photo_transition'] = 'city-arch'
             planfile=root/write('plan.json',plan)
             out=root/'previews'
             stops[-1]['mapOnly'] = True
@@ -45,20 +50,47 @@ class CityRouteReview(unittest.TestCase):
                 build_review(planfile, out)
             plan['shots'][-1] = dict(start=3, map='local')
             write('plan.json', plan)
+            plan['forbidden_mentions'] = ['老钟楼']
+            write('plan.json', plan)
+            with self.assertRaisesRegex(ValueError, '老钟楼'):
+                build_review(planfile, out)
+            del plan['forbidden_mentions']
+            plan['shots'][1]['label']='口播提示：先说地名'
+            write('plan.json', plan)
+            with self.assertRaisesRegex(ValueError, '制作提示'):
+                build_review(planfile,out)
+            del plan['shots'][1]['label']
+            write('plan.json', plan)
             first=build_review(planfile,out).parent
             self.assertEqual(first.name,'v1')
             timeline=json.loads((first/'timeline.js').read_text().split(' = ',1)[1].strip().rstrip(';'))
-            self.assertEqual(timeline['props']['shots'][2]['photoTransition'],'dissolve')
+            props=timeline['props']
+            self.assertEqual(props['shots'][2]['photoTransition'], 'city-arch')
+            self.assertTrue(props['shots'][0]['particleColors'])
+            self.assertEqual(props['shots'][0]['particleFile'], props['shots'][1]['file'])
+            route=props['routeStops'][1]
+            self.assertEqual(route['flightSeconds'], .125)
+            self.assertEqual(props['routeStops'][0]['flightSeconds'], .25)
+            self.assertEqual(route['start'], 3)
+            self.assertGreater(len(route['overview']['points']),2)
+            self.assertTrue((first/'media'/route['overview']['file']).is_file())
             model=(first/'城市模型.glb').read_bytes()
             self.assertEqual(model[:4],b'glTF')
             length=struct.unpack_from('<I',model,12)[0]
             gltf=json.loads(model[20:20+length]);self.assertTrue(any(n.get('name')=='古桥' for n in gltf['nodes']))
             self.assertIn('城市全景.html',(first/'index.html').read_text())
             self.assertTrue((first/'media/hop-1.mp4').is_file())
-            copied=Path(shutil.copytree(first,root/'offline/v1'))
+            archive=out/'分享包/本城-v1-离线播放.zip'
+            subprocess.run([sys.executable,str(ROOT/'scripts/production.py'),'city-share',str(first),'--output',str(archive)],check=True)
+            copied=root/'offline/v1'
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertNotIn('共享资源', ''.join(bundle.namelist()))
+                bundle.extractall(copied)
+            self.assertEqual((copied/'media/narration.wav').read_bytes(),(first/'media/narration.wav').read_bytes())
             hidden=root/'original-away'
             out.rename(hidden)
             try:
+                subprocess.run(['node',str(ROOT/'scripts/tests/check_offline_city.mjs'),str(copied/'index.html')],check=True)
                 subprocess.run([sys.executable,str(ROOT/'scripts/production.py'),'city-render',str(copied),'--output-dir',str(root/'delivery')],check=True)
             finally:
                 hidden.rename(out)
@@ -88,6 +120,26 @@ class CityRouteReview(unittest.TestCase):
             plan['shots'][2]['transition']='cut';write('plan.json',plan)
             with self.assertRaisesRegex(ValueError,'硬切'):build_review(planfile,out)
             self.assertFalse((out/'v3').exists())
+            plan['shots'][2]['transition']='dissolve'
+            plan['shots'][-1]=dict(start=3,map='local')
+            plan.update(route3d='route.json', intro_video=str(root/'delivery/v1/城市正片-v1.mp4'), intro_video_end=1.5)
+            write('plan.json',plan)
+            plan['shots'][2].pop('photo_transition')
+            plan['shots'][2].pop('transition')
+            write('plan.json',plan)
+            approved=dict(stop=str(first/'media/stop-1.jpg'),hop=str(first/'media/hop-1.mp4'),
+                          **{'from':str(first/'media/from-1.jpg')})
+            stops[1]['approved_view']=approved
+            write('route.json',spec)
+            third=build_review(planfile,out).parent
+            for key,file in approved.items():
+                self.assertEqual((third/'media'/Path(file).name).read_bytes(), Path(file).read_bytes())
+            third_props=json.loads((third/'timeline.js').read_text().split(' = ',1)[1].strip().rstrip(';'))['props']
+            self.assertEqual(third_props['shots'][2]['photoTransition'],'city-wave')
+            opening=third_props['shots'][0]
+            self.assertEqual(opening['introEnd'],1.5)
+            self.assertNotIn('particleColors',opening)
+            self.assertEqual((third/'media'/opening['introFile']).read_bytes(),Path(plan['intro_video']).read_bytes())
             brief=dict(city='本城',style={key:'blue.png' for key in ('16x9','4x3','3x4')},place=dict(name='古桥',visual='三孔桥拱',source='地方志',image='green.png'),detail=dict(name='茶碗',visual='碗口纹路',source='馆藏'))
             for key in brief['style']:
                 rec=prepare(root,root/write('brief.json',brief),key)

@@ -1,8 +1,120 @@
 # Copyright 2026 Anthony Li. SPDX-License-Identifier: Apache-2.0
 """Resolve and validate an episode's geographic model and narrated stops."""
+import heapq
 import json
 import math
 from pathlib import Path
+
+# 路网里不可通行的类别，以及各类道路的行驶偏好（越小越容易被选中）。
+_BLOCKED = {'rail', 'path', 'track', 'minor_construction'}
+_PREFERENCE = {'motorway': 1.0, 'trunk': 1.0, 'primary': .8, 'secondary': .8, 'tertiary': .9}
+_SNAP_LIMIT = 60.0
+
+
+def route_legs(roads, points):
+    """沿真实道路连接相邻站点，返回每站到达路径 [[x,z],…]；与上一站不连通时为 None。"""
+    step = 3.0
+    node = lambda p: (round(p[0] / step), round(p[1] / step))
+    edges, where = {}, {}
+    for road in roads:
+        if road.get('cls') in _BLOCKED:
+            continue
+        weight = _PREFERENCE.get(road.get('cls'), 1.1)
+        for a, b in zip(road['path'], road['path'][1:]):
+            ka, kb = node(a), node(b)
+            if ka == kb:
+                continue
+            where[ka], where[kb] = a, b
+            length = math.dist(a, b) * weight
+            edges.setdefault(ka, []).append((kb, length))
+            edges.setdefault(kb, []).append((ka, length))
+    legs = [None]
+    for start, goal in zip(points, points[1:]):
+        if not where:
+            legs.append(None)
+            continue
+        nearest = lambda pt: min(where, key=lambda k: math.dist(where[k], pt))
+        s, t = nearest(start), nearest(goal)
+        if math.dist(where[s], start) > _SNAP_LIMIT or math.dist(where[t], goal) > _SNAP_LIMIT:
+            legs.append(None)
+            continue
+        best, back, queue = {s: 0.0}, {}, [(0.0, s)]
+        while queue:
+            cost, here = heapq.heappop(queue)
+            if here == t:
+                break
+            if cost > best.get(here, math.inf):
+                continue
+            for there, length in edges.get(here, ()):
+                if cost + length < best.get(there, math.inf):
+                    best[there], back[there] = cost + length, here
+                    heapq.heappush(queue, (cost + length, there))
+        if t not in best:
+            legs.append(None)
+            continue
+        chain = [t]
+        while chain[-1] != s:
+            chain.append(back[chain[-1]])
+        path = [list(start)] + [list(where[k]) for k in reversed(chain)] + [list(goal)]
+        legs.append([[round(x, 1), round(z, 1)] for x, z in path])
+    return legs
+
+
+def _segment_distance(p, a, b):
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    span = dx * dx + dz * dz
+    t = 0.0 if span == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / span))
+    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t)
+
+
+def leg_steps(path, roads, meters, near=6.0, keep=5, gap=25.0, unnamed='沿途公路'):
+    """一段路线沿途经过的道路名与里程：{meters, steps:[{name, meters, at}]}，at 为该段中点占全程的比例。"""
+    if len(path) < 2:
+        return None
+    named = [(r['name'], a, b) for r in roads if r.get('name') for a, b in zip(r['path'], r['path'][1:])]
+    samples, run = [], 0.0
+    for a, b in zip(path, path[1:]):
+        seg = math.dist(a, b)
+        count = max(1, int(seg // 4))
+        for k in range(count):
+            t = (k + .5) / count
+            p = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            best = min(((_segment_distance(p, s, e), n) for n, s, e in named), default=(math.inf, None))
+            samples.append((seg / count, best[1] if best[0] <= near else None))
+        run += seg
+    total = run or 1.0
+    def merge(items):
+        out = []
+        for name, length in items:
+            if out and out[-1][0] == name:
+                out[-1][1] += length
+            else:
+                out.append([name, length])
+        return out
+
+    runs = merge([(name, length) for length, name in samples])
+    # 短的无名间隙（路口、桥头）并入相邻道路；长的无名路段如实标为公路，不借用别的路名。
+    shortened = []
+    for name, length in runs:
+        if name is None and length < gap and shortened:
+            shortened[-1][1] += length
+        else:
+            shortened.append([name, length])
+    if len(shortened) > 1 and shortened[0][0] is None and shortened[0][1] < gap:
+        shortened[1][1] += shortened.pop(0)[1]
+    runs = merge([(name or unnamed, length) for name, length in shortened])
+    while len(runs) > keep:
+        k = min(range(len(runs)), key=lambda i: runs[i][1])
+        side = [i for i in (k - 1, k + 1) if 0 <= i < len(runs)]
+        into = max(side, key=lambda i: runs[i][1])
+        runs[into][1] += runs[k][1]
+        del runs[k]
+        runs = merge(runs)
+    steps, start = [], 0.0
+    for name, length in runs:
+        steps.append(dict(name=name, meters=int(round(length * meters / 10.0)) * 10, at=round((start + length / 2) / total, 3)))
+        start += length
+    return dict(meters=int(round(total * meters / 10.0)) * 10, steps=steps)
 
 
 def load_route(base, filename, shots, cue_starts, fps):
@@ -25,6 +137,17 @@ def load_route(base, filename, shots, cue_starts, fps):
         terrain.setdefault(key, [])
     for key in ('landmarks','roads'):
         annotations.setdefault(key, [])
+    network = None
+    if spec.get('network'):
+        raw = read(path.parent / spec['network'])
+        network = dict(roads=raw.get('roads', []), residential=raw.get('residential', []),
+                       water=raw.get('water', []))
+        for road in network['roads']:
+            if len(road.get('path', [])) < 2:
+                raise ValueError('路网道路需要至少两个点 path')
+    speed = spec.get('routeSpeed', 1)
+    if type(speed) not in (float, int) or not math.isfinite(speed) or speed <= 0:
+        raise ValueError('routeSpeed 须为正数')
     for row in spec['stops']:
         start = cue_starts[row['cue']] if 'cue' in row else row['start']
         if not stops and start != shots[1]['start'] or start not in {s['start'] for s in shots[1:]} or stops and start <= stops[-1]['start']:
@@ -41,18 +164,36 @@ def load_route(base, filename, shots, cue_starts, fps):
             raise ValueError('站点观察距离和飞行时长必须为正数')
         if type(stop.get('mapOnly', False)) is not bool:
             raise ValueError('mapOnly 须为布尔值')
-        stop['overviewSeconds'] = stop['flightSeconds']*.53 if not stops else 0
         stops.append(stop)
     if not stops:
         raise ValueError('三维模型需要至少一个叙事站点')
     for i,stop in enumerate(stops):
         stop['end'] = stops[i+1]['start'] if i+1<len(stops) else shots[-1]['end']
-        first = next(s for s in shots if s['start']==stop['start'])
         if stop.get('mapOnly') and any(shot['kind'] != 'map' for shot in shots
                                        if stop['start'] <= shot['start'] < stop['end']):
             raise ValueError(f"纯地图站请使用 local 地图镜头，并移除该站的图片与视频：{stop['label']}")
+    tiles = 2**terrain['zoom']
+    points = [[((row['lon']+180)/360*tiles-terrain['x'])*terrain['size'],
+               ((1-math.asinh(math.tan(math.radians(row['lat'])))/math.pi)*tiles/2-terrain['y'])*terrain['size']]
+              for row in stops]
+    legs = route_legs(network['roads'], points) if network else [None] * len(stops)
+    mean_lat = sum(row['lat'] for row in stops) / len(stops)
+    meters = 40075016.686 * math.cos(math.radians(mean_lat)) / (tiles * terrain['size'])
+    for i, stop in enumerate(stops):
+        stop['walk'] = None if i == 0 else leg_steps(legs[i] or [points[i - 1], points[i]], annotations['roads'], meters)
+        first = next(s for s in shots if s['start'] == stop['start'])
         hold = 0 if stop.get('mapOnly') else .35
-        if first['end']-first['start'] < stop['flightSeconds']+hold or stop['flightSeconds']*fps<2:
+        available = first['end'] - first['start'] - hold
+        if i:
+            seconds = stop['flightSeconds']
+            if 'flightSeconds' not in spec['stops'][i] and legs[i]:
+                km = stop['walk']['meters'] / 1000
+                seconds = min(11, 3 + math.sqrt(km))
+            stop['flightSeconds'] = seconds / speed
+        if 'flightSeconds' not in spec['stops'][i]:
+            stop['flightSeconds'] = min(stop['flightSeconds'], available)
+        if stop['flightSeconds'] > available + 1e-8 or stop['flightSeconds'] * fps < 2:
             raise ValueError(f"请缩短到站飞行或延长首镜以显示图片：{stop['label']}")
-    return dict(terrain=terrain, annotations=annotations, stops=stops,
+        stop['overviewSeconds'] = 0 if i else stop['flightSeconds'] * .53
+    return dict(terrain=terrain, annotations=annotations, stops=stops, network=network, legs=legs, fps=fps,
                 attribution=spec['attribution']), texture

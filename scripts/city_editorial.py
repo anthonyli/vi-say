@@ -20,6 +20,16 @@ def cue_index(ids, key):
     return ids[key]
 
 
+def check_forbidden_mentions(plan, visible_text):
+    terms = plan.get('forbidden_mentions', [])
+    if not isinstance(terms, list) or any(not isinstance(w, str) or not w.strip() for w in terms):
+        raise ValueError('forbidden_mentions 需要本期禁用表述的数组')
+    text = '\n'.join(visible_text).casefold()
+    for term in terms:
+        if term.strip().casefold() in text:
+            raise ValueError(f'本期口播、字幕或画面含禁用表述：{term}')
+
+
 def script_coverage(plan, captions, ids):
     scope = plan.get('scope', 'full')
     if scope not in ('full', 'topic', 'excerpt'):
@@ -32,13 +42,8 @@ def script_coverage(plan, captions, ids):
     if not isinstance(required, list) or any(not isinstance(name, str) or not name.strip() for name in required):
         raise ValueError('required_mentions 应为必讲名称的字符串数组')
     spoken = ''.join(c['text'].strip() for c in captions)
-    forbidden = plan.get('forbidden_mentions', [])
-    if not isinstance(forbidden, list) or any(not isinstance(w, str) or not w.strip() for w in forbidden):
-        raise ValueError('forbidden_mentions 需要本期禁用表述的数组')
-    english = ' '.join(c.get('en', '').strip() for c in captions)
-    for term in forbidden:
-        if term in spoken or term.casefold() in english.casefold():
-            raise ValueError(f'本期口播或字幕含禁用表述：{term}')
+    english = ' '.join((c.get('en') or '').strip() for c in captions)
+    check_forbidden_mentions(plan, [spoken, english])
     absent = [name for name in required if name.strip() not in spoken]
     if absent:
         raise ValueError('缺少必讲名称：' + '、'.join(absent))
