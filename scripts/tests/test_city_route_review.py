@@ -74,10 +74,17 @@ class CityRouteReview(unittest.TestCase):
             self.assertEqual(route['start'], 3)
             self.assertGreater(len(route['overview']['points']),2)
             self.assertTrue((first/'media'/route['overview']['file']).is_file())
+            # Even a saturated green input tile must use the same cool cartography in both city views.
+            for filename in ('from-0.jpg',route['overview']['file']):
+                with Image.open(first/'media'/filename) as scene:
+                    red, green, blue = scene.convert('RGB').resize((1,1), Image.Resampling.BOX).getpixel((0,0))
+                    self.assertGreater(blue,red+12)
+                    self.assertGreater(green,red+12)
             model=(first/'城市模型.glb').read_bytes()
             self.assertEqual(model[:4],b'glTF')
             length=struct.unpack_from('<I',model,12)[0]
             gltf=json.loads(model[20:20+length]);self.assertTrue(any(n.get('name')=='古桥' for n in gltf['nodes']))
+            self.assertTrue({'Roads','Buildings and vegetation'} <= {n.get('name') for n in gltf['nodes'] if 'mesh' in n})
             self.assertIn('城市全景.html',(first/'index.html').read_text())
             self.assertTrue((first/'media/hop-1.mp4').is_file())
             archive=out/'分享包/本城-v1-离线播放.zip'
@@ -115,6 +122,15 @@ class CityRouteReview(unittest.TestCase):
             self.assertNotEqual((first/'timeline.js').read_bytes(),(second/'timeline.js').read_bytes())
             self.assertEqual((out/'latest').resolve(),second)
             movie=root/'transition.mp4'
+            # A media variant lives outside the version directory in the shared pool.
+            # Exercise an actual shared image on the render server as well as file://.
+            second_props=json.loads((second/'timeline.js').read_text().split(' = ',1)[1].strip().rstrip(';'))['props']
+            photo=second/'media'/second_props['shots'][2]['file']
+            external=root/'source-variants/blue.png'
+            external.parent.mkdir()
+            external.write_bytes(photo.read_bytes())
+            photo.unlink()
+            photo.symlink_to(external)
             subprocess.run(['node',str(ROOT/'assets/remotion/render-preview.mjs'),str(second),str(movie),'--composition-entry',str(ROOT/'assets/city-story/review.jsx'),'--frames','48-58','--scale','.5'],check=True)
             self.assertGreater(movie.stat().st_size,1000)
             plan['shots'][2]['transition']='cut';write('plan.json',plan)

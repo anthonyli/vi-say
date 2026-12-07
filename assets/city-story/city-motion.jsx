@@ -1,4 +1,6 @@
 // Copyright 2026 Anthony Li. SPDX-License-Identifier: Apache-2.0
+import { NationalMap } from './national-map.jsx';
+import ink from './local-map-style.json';
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { AbsoluteFill, Img } from 'remotion';
 
@@ -39,7 +41,7 @@ export function ParticleArrival({ colors, progress }) {
         perspective = 780 / (780 - dot.depth * spread);
       const x = (640 + Math.cos(angle) * dot.radius * spread * perspective) * (1 - t) + dot.x * t;
       const y = (360 + Math.sin(angle) * dot.radius * 0.7 * spread * perspective) * (1 - t) + dot.y * t;
-      ctx.fillStyle = t < 0.36 ? '#eeb363' : dot.color;
+      ctx.fillStyle = t < 0.36 ? ink.area : dot.color;
       const size = 2 + 8 * t;
       ctx.fillRect(x - size / 2, y - size / 2, size, size);
     }
@@ -59,6 +61,41 @@ export function ParticleArrival({ colors, progress }) {
       }}
     />
   );
+}
+
+// An inset can share the incoming route, leaving the previous photograph on screen.
+export function TransferPanorama({stops, time, map, rendering, media}) {
+  const index = stops.findIndex(stop => {
+    const wide = stop.cityPanorama;
+    if (wide && (wide.duringFlight ?? stop.streetFlight)) return time >= stop.start && time < stop.start + wide.seconds;
+    return wide && time >= stop.start - wide.seconds && time < stop.start + Math.min(.35, stop.flightSeconds * .25);
+  });
+  const leg = useMemo(() => index<1 ? null : stops.slice(index-1,index+1).map((s,i)=>({
+    id:String(i),name:s.shortLabel||s.label,coords:[s.lon,s.lat],
+  })),[stops,index]);
+  if (!leg) return null;
+  const stop = stops[index], wide = stop.cityPanorama;
+  const duringFlight = wide.duringFlight ?? stop.streetFlight;
+  const elapsed = time - stop.start + (duringFlight ? 0 : wide.seconds);
+  const fade = Math.min(.32, wide.seconds / 4);
+  const exit = Math.min(.35, stop.flightSeconds * .25);
+  const opacity = smooth(elapsed / fade) * smooth(duringFlight ? (wide.seconds-elapsed)/fade : (stop.start + exit - time) / exit);
+  const mapTime=wide.seconds*.55;
+  const photo=smooth((elapsed-mapTime)/Math.min(.40,wide.seconds*.14));
+  const inset = duringFlight ? {width:1280,height:720,left:'auto',right:32,top:28,
+    transform:'scale(.31)',transformOrigin:'top right',border:'3px solid #75a4af'} : {};
+  return <AbsoluteFill data-city-panorama={index} style={{opacity,background:'#112a36',overflow:'hidden',...inset}}>
+    {photo<1 && (wide.districtFile
+      ? <Img data-municipal-panorama="" src={media(wide.districtFile,rendering)} style={{width:'100%',height:'100%',objectFit:'cover'}}/>
+      : <NationalMap map={map} leg={leg} elapsed={elapsed} duration={mapTime}/>)}
+    <AbsoluteFill style={{opacity:photo}}>
+      <Img src={media(wide.file,rendering)} style={{width:'100%',height:'100%',objectFit:'cover',
+        transform:'scale('+(1.06-.06*smooth((elapsed-mapTime)/(wide.seconds-mapTime)))+')'}}/>
+      <span style={{position:'absolute',right:36,top:32,color:'white',fontSize:21,textShadow:'0 1px 5px #142020'}}>{wide.label}</span>
+    </AbsoluteFill>
+    {photo<1 && <div style={{position:'absolute',top:33,left:42,color:'#e2fffa',fontSize:27,fontWeight:600,opacity:1-photo,
+      textShadow:'0 2px 6px #102833'}}>{wide.districtFile && <div style={{fontSize:18,color:'#abdbdf',marginBottom:4}}>{map.series.at(-1).name}市域</div>}{leg[0].name} → {leg[1].name}</div>}
+  </AbsoluteFill>;
 }
 
 export function RouteOverview({ previous, stop, elapsed, media, rendering, index }) {
@@ -92,12 +129,12 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
           width="100%"
           height="100%"
         >
-          <polyline points={points.join(' ')} fill="none" stroke="#93ced2" strokeWidth="4" />
+          <polyline points={points.join(' ')} fill="none" stroke={ink.boundary} strokeWidth="2" />
           <polyline
             points={points.join(' ')}
             fill="none"
-            stroke="#ffd078"
-            strokeWidth="6"
+            stroke={ink.route}
+            strokeWidth="2.5"
             strokeDasharray={distance + ' ' + (length + 10)}
           />
           {[points[0], points.at(-1), position].map(([x, y], i) => (
@@ -105,9 +142,9 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
               key={i}
               cx={x}
               cy={y}
-              r={i === 2 ? 8 : 6}
-              fill={i ? '#ffd078' : '#b8f0eb'}
-              stroke="#153142"
+              r={i === 2 ? 5 : 4}
+              fill={i === 2 ? ink.label : ink.area}
+              stroke={ink.ground}
             />
           ))}
           {[points[0], points.at(-1)].map(([x, y], i) => (
@@ -116,7 +153,7 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
               x={x > 990 ? x - 14 : x + 14}
               y={y + (i === 0 && Math.abs(points[0][1] - points.at(-1)[1]) < 50 ? 32 : -16)}
               textAnchor={x > 990 ? 'end' : 'start'}
-              fill="#ffe9c7"
+              fill={ink.label}
               fontSize="22"
               stroke="#102330"
               strokeWidth="4"
@@ -134,8 +171,8 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
             top: 56,
             width: 270,
             padding: 20,
-            background: '#102330ec',
-            borderLeft: '4px solid #83bebc',
+            background: 'linear-gradient(90deg,#112e3bf2,#112e3ba8 76%,transparent)',
+            borderLeft: '1px solid '+ink.area,
           }}
         >
           <div>从{previous.label}出发</div>

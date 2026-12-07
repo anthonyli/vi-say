@@ -253,19 +253,20 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
     }
     const currentFocus=time >= (arrivals[focus] ?? 0) ? focus : null;
     const view=close;
-    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=sea;ctx.fillRect(0,0,width,height);
-    ctx.strokeStyle='#203b40';ctx.lineWidth=1;
+    const ink = configInk.local || {};
+    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=ink.ground || sea;ctx.fillRect(0,0,width,height);
+    ctx.strokeStyle=ink.grid || '#23444e';ctx.lineWidth=1;
     for(let x=0;x<width;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke();}
     for(let y=0;y<height;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke();}
     ctx.save();ctx.beginPath();ctx.rect(405,0,875,650);ctx.clip();
     ctx.translate(831,333);ctx.scale(view.k,view.k);ctx.translate(-view.x,-view.y);
     for(const f of provinces){
-      ctx.fillStyle=f===province?'#557976':'#36555a';ctx.strokeStyle='#7b9590';ctx.lineWidth=.7/view.k;
+      ctx.fillStyle=f===province?'#193d4b':'#142f3a';ctx.strokeStyle=ink.boundary || '#427781';ctx.lineWidth=.7/view.k;
       ctx.fill(f.path,'evenodd');ctx.stroke(f.path);
     }
     for(const f of local){
-      ctx.fillStyle=f.properties.name===currentFocus?'#a97b57':'#69918a';
-      ctx.fill(f.path,'evenodd');ctx.strokeStyle='#d6d4aa';ctx.lineWidth=1.8/view.k;ctx.stroke(f.path);
+      ctx.fillStyle=f.properties.name===currentFocus ? (ink.area || gold) : '#1b5265';
+      ctx.fill(f.path,'evenodd');ctx.strokeStyle=ink.boundary || '#427781';ctx.lineWidth=1/view.k;ctx.stroke(f.path);
     }
     ctx.restore();
     for(const place of places) {

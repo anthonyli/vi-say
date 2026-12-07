@@ -115,7 +115,7 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
         style={{width: '100%'}}
         errorFallback={({error}) => <p className="warn" role="alert">播放失败。{error.message}</p>}
         renderLoading={() => <p className="loading">正在准备画面和声音</p>}/>
-      {playing ? null : <button type="button" className="play" onClick={event => { event.stopPropagation(); toggle(event); }}>
+      {playing || (inputProps.credits?.cards && frame >= Math.ceil(inputProps.credits.start * meta.fps)) ? null : <button type="button" className="play" onClick={event => { event.stopPropagation(); toggle(event); }}>
         {playLabel}
         <small>画面、字幕和口播一起开始</small>
       </button>}
@@ -136,6 +136,8 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
       <button type="button" onClick={() => playerRef.current?.requestFullscreen()}>全屏</button>
     </div>
     {!!inputProps.routeStops?.length && <nav className="city-stops" aria-label="城内地点">
+      {inputProps.districtAtlas && <button type="button" onClick={()=>seekTo(Math.ceil(inputProps.districtAtlas.entries[0].start*meta.fps))}>区县市地图</button>}
+      {inputProps.credits?.roll && <button type="button" onClick={()=>seekTo(Math.ceil(inputProps.credits.start*meta.fps))}>片尾出处</button>}
       {inputProps.routeStops.map(stop=>{
         const arrival=Math.max(inputProps.shots[0].introEnd ?? 0,stop.start+stop.flightSeconds+.4);
         const target=Math.min(Math.ceil(stop.end*meta.fps)-1,Math.ceil(arrival*meta.fps));

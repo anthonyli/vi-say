@@ -6,7 +6,7 @@ import wave
 
 from audit_speech_pauses import audit
 
-TOPICS = ('代表风景', '吃', '喝', '游玩', '特色区县与周边', '城名沿革', '人物与文艺',
+TOPICS = ('代表风景', '吃', '喝', '游玩', '特色区县与周边', '城名沿革', '人物与文艺', '地方诗文',
           '历史文化遗产', '展馆与展品', '学校', '本地企业与产品', '城市发展', '政务与公共生活')
 
 
@@ -232,4 +232,20 @@ def story_review(plan, captions, ids, shots, audio, seconds, characters=None):
     report['ending'] = dict(start=outro_start, credits_start=card_start,
                             long_pauses=pauses,
                             pcm16_checked=pcm16)
-    return reveals, dict(start=card_start, end=card_start + 4, lines=lines), report
+    credits = dict(start=card_start, end=card_start + 4, lines=lines)
+    if 'credit_cues' in ending:
+        cues = ending['credit_cues']
+        if not isinstance(cues, list) or len(cues) != len(lines):
+            raise ValueError('片尾每组署名须配一个实景照片镜头 cue')
+        pictures = {entry.get('cue'): shot['file'] for entry, shot in zip(plan['shots'], shots)
+                    if shot['kind'] == 'image' and 'cue' in entry}
+        cards = []
+        for cue, line in zip(cues, lines):
+            role, _, source = line.partition('　')
+            if not isinstance(cue, str) or cue not in pictures or not role.strip() or not source.strip():
+                raise ValueError('电影片尾须指定照片 cue，署名使用“类别　出处”格式')
+            cards.append(dict(file=pictures[cue], role=role.strip(), source=source.strip()))
+        # One continuous roll across the photo dissolves. Leave time for the final baseline to exit.
+        seconds = (720 + len(cards) * 160 + 76) / 68
+        credits.update(cards=cards, roll=True, secondsPerCard=seconds / len(cards), end=card_start + seconds)
+    return reveals, credits, report

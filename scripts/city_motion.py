@@ -1,8 +1,77 @@
 # Copyright 2026 Anthony Li. SPDX-License-Identifier: Apache-2.0
 """Prepare city-specific visual inputs on the same coordinate grid as the route."""
 import base64
+import json
 import math
-from PIL import Image, ImageDraw, ImageEnhance, ImageOps
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageColor, ImageDraw, ImageOps
+
+
+INK = json.loads((Path(__file__).resolve().parents[1] / 'assets/city-story/local-map-style.json').read_text())
+
+
+def district_atlas(spec, districts, cue_starts, base, assets):
+    def asset(relative):
+        src = (base / relative).resolve(strict=True)
+        return assets.setdefault(src, f'{len(assets):04d}{src.suffix.lower()}')
+
+    names = {f['properties']['name'] for f in districts['features']}
+    entries = []
+    for row in spec['entries']:
+        name = row.get('name', '')
+        if name and name not in names:
+            raise ValueError(f'区县地图缺少区域边界：{name}')
+        entry = dict(start=cue_starts[row['cue']], name=name, detail=row['detail'])
+        if row.get('image'):
+            entry.update(file=asset(row['image']), photoLabel=row['photoLabel'],
+                         credit=row['credit'], fit=row.get('fit', 'cover'))
+        entries.append(entry)
+    end = cue_starts[spec['until']]
+    if not entries or any(a >= b for a,b in zip([e['start'] for e in entries], [e['start'] for e in entries[1:]]+[end])):
+        raise ValueError('区县地图的旁白时间须连续递增')
+    return dict(entries=entries, end=end, file=asset(spec['image']), bounds=spec['bounds'], credit=spec['credit'])
+
+
+def contour_texture(terrain, texture, districts, directory):
+    """Bake the same georeferenced relief for the 3D mesh, route cards and offline GLB."""
+    with Image.open(texture) as original:
+        width = min(3072, max(512, original.width, terrain['gw'] * 8))
+        height = max(2, round(width * terrain['h'] / terrain['w']))
+        if height > 3072:
+            width, height = max(2, round(width * 3072 / height)), 3072
+        luminance = original.convert('L').resize((width, height), Image.Resampling.BILINEAR)
+    dem = np.asarray(terrain['dem'], dtype=np.float32).reshape(terrain['gh'], terrain['gw'])
+    elevation = np.asarray(Image.fromarray(dem).resize((width, height), Image.Resampling.BICUBIC))
+    dy, dx = np.gradient(elevation)
+    slope = np.hypot(dx, dy)
+    # Use height intervals in metres. A full municipality shows ridgelines and a smaller
+    # project uses a finer interval. Flat plains retain their actual lack of contours.
+    relief = float(np.ptp(dem))
+    interval = max(5., min(60., relief / 52.))
+    distance = np.abs((elevation + interval / 2) % interval - interval / 2)
+    contour = np.clip(1.25 - distance / np.maximum(slope, .08), 0, 1) * np.clip(slope / .5, 0, 1)
+    shade = np.clip(.19 + .30 * (dy-dx) / (1.4+slope) + .23 * np.asarray(luminance, dtype=np.float32) / 255, 0, 1)
+    def rgb(key):
+        return np.array(ImageColor.getrgb(INK[key]), dtype=np.float32)
+    pixels = rgb('ground') + shade[..., None] * (rgb('relief') - rgb('ground'))
+    pixels += (.84 * contour[..., None]) * (rgb('contour') - pixels)
+    image = Image.fromarray(pixels.astype(np.uint8))
+    draw = ImageDraw.Draw(image, 'RGBA')
+    tiles = 2 ** terrain['zoom']
+    def project(lon, lat):
+        x = (lon+180)/360*tiles - terrain['x']
+        z = (1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*tiles - terrain['y']
+        return (x*terrain['size']*width/terrain['w'], z*terrain['size']*height/terrain['h'])
+    for feature in districts['features']:
+        geometry = feature['geometry']
+        polygons = geometry['coordinates'] if geometry['type']=='MultiPolygon' else [geometry['coordinates']]
+        for polygon in polygons:
+            for ring in polygon:
+                draw.line([project(*p[:2]) for p in ring], fill=(*ImageColor.getrgb(INK['boundary']), 115), width=1)
+    path = directory / 'contour-texture.png'
+    image.save(path)
+    return path
 
 
 def particle_colors(photo):
@@ -18,7 +87,7 @@ def overview_maps(model, texture, directory):
     with Image.open(texture) as image:
         surface = image.convert('RGB')
     for i, path in enumerate(model['legs']):
-        if model['stops'][i].get('approvedView') or not path or len(path) < 2 or all(p == path[0] for p in path):
+        if model['stops'][i].get('approvedView') or model['stops'][i].get('streetFlight') or not path or len(path) < 2 or all(p == path[0] for p in path):
             continue
         x, z = zip(*path)
         scale = min(750 / max(1, max(x)-min(x)), 455 / max(1, max(z)-min(z)))
@@ -30,20 +99,18 @@ def overview_maps(model, texture, directory):
         sx, sz = surface.width/terrain['w']/scale, surface.height/terrain['h']/scale
         matrix = (sx, 0, cx*scale*sx-790*sx, 0, sz, cz*scale*sz-345*sz)
         basemap = surface.transform((1280,720), Image.Transform.AFFINE, matrix,
-                                    Image.Resampling.BILINEAR, fillcolor='#102330')
-        basemap = Image.blend(Image.new('RGB', basemap.size, '#102330'),
-                              ImageEnhance.Color(basemap).enhance(.55), .48)
+                                    Image.Resampling.BILINEAR, fillcolor=INK['ground'])
         draw = ImageDraw.Draw(basemap)
-        for _, ring in terrain.get('buildings', []):
+        for _, ring, *_ in terrain.get('buildings', []):
             if len(ring) >= 3:
-                draw.polygon([project(point) for point in ring], fill='#294451', outline='#395360')
+                draw.polygon([project(point) for point in ring], fill=INK['roof'], outline=INK['street'])
         for river in model['network']['water']:
             if len(river) >= 3:
-                draw.polygon([project(point) for point in river], fill='#194d65')
+                draw.polygon([project(point) for point in river], fill=INK['water'])
         for road in model['network']['roads']:
             major = road.get('cls') in ('motorway', 'primary', 'secondary', 'trunk')
             draw.line([project(point) for point in road['path']],
-                      fill='#60909a' if major else '#355563', width=2 if major else 1)
+                      fill=INK['artery'] if major else INK['street'], width=2 if major else 1)
         points = [project(point) for point in path]
         distances = [0.]
         for start, end in zip(points, points[1:]):
@@ -54,4 +121,34 @@ def overview_maps(model, texture, directory):
         basemap.save(directory/filename, quality=90)
         model['stops'][i]['overview'] = dict(file=filename, points=points, distances=distances)
         assets.append([str(directory/filename), filename])
+    return assets
+
+
+def transfer_panoramas(model, route_dir):
+    stops = model["stops"]
+    assets = []
+    for i in range(1, len(stops)):
+        previous, stop = stops[i-1:i+1]
+        available = stop['start'] - previous['start'] - previous['flightSeconds']
+        seconds = min(4.8, available * .6)
+        during_flight = bool(stop.get('streetFlight') or stop.get('panoramaDuringFlight'))
+        if during_flight:
+            seconds = min(3.5, stop['flightSeconds'] * .85)
+        if seconds * model['fps'] < 2:
+            continue
+        wide = dict(seconds=seconds, file='city-wide-model.jpg', label='三维地形全景')
+        if during_flight:
+            wide['duringFlight'] = True
+        photo = stop.pop('panorama', None)
+        if photo is not None:
+            if not isinstance(photo, dict) or not all(isinstance(photo.get(k), str) and photo[k].strip()
+                                                      for k in ('image', 'label', 'credit')):
+                raise ValueError('站间全景需要 image、label 和 credit')
+            src = (route_dir / photo['image']).resolve(strict=True)
+            name = f'city-wide-{i}{src.suffix.lower()}'
+            assets.append([str(src), name])
+            wide.update(file=name, label=photo['label'], credit=photo['credit'])
+        if model.get('municipalOverview'):
+            wide['districtFile'] = f'districts-{i}.jpg'
+        stop['cityPanorama'] = wide
     return assets

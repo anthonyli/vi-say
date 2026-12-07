@@ -7,7 +7,8 @@ import {transitionStyle} from '../remotion/cartoon-motion.mjs';
 import {glTransitionPreset} from '../remotion/gl-transitions.mjs';
 import GLScenePair from '../remotion/src/gl-transition.jsx';
 import './city-map.js';
-import {ParticleArrival} from './city-motion.jsx';
+import {ParticleArrival, TransferPanorama} from './city-motion.jsx';
+import {DistrictAtlas} from './district-atlas.jsx';
 import {NationalMap} from './national-map.jsx';
 import {CityRoute} from './route-bubble.jsx';
 import {routeInk} from './route-palette.js';
@@ -93,7 +94,53 @@ function SceneTrack({shots,index,map,fps,frame}) {
   });
 }
 
-function CityFilm({shots, captions, map, fps, routeStops, reveals=[], credits, imagesOnly=false}) {
+function FilmCredits({credits, time, rendering}) {
+  const elapsed = time - credits.start;
+  const length = credits.secondsPerCard;
+  const dissolve = .65;
+  return <AbsoluteFill data-city-credits="" style={{background:'#101617',overflow:'hidden'}}>
+    {credits.cards.map((card, i) => {
+      const local = elapsed - i * length;
+      if (local < 0 || local >= length + dissolve) return null;
+      const progress = Math.min(1, local / (length + dissolve));
+      const opacity = i === 0 ? 1 : Math.min(1, local / dissolve);
+      return <AbsoluteFill key={i} data-city-credit-card={i} style={{opacity}}>
+        <Img src={media(card.file,rendering)} style={{...full,objectFit:'cover',
+          transform:'scale('+(1.025+.045*progress)+')',filter:'saturate(.86)'}}/>
+        <AbsoluteFill style={{background:credits.roll?'rgba(4,13,19,.72)':'linear-gradient(0deg,rgba(9,14,16,.91),rgba(9,14,16,.53) 27%,transparent 65%)'}}/>
+        {!credits.roll && <div data-city-credit-text="" style={{position:'absolute',left:80,right:72,bottom:77,color:'#fff8e9'}}>
+          <div style={{fontSize:23,letterSpacing:5,fontWeight:600,color:'#f6cf93',marginBottom:12}}>{card.role}</div>
+          <div style={{fontFamily:'"Songti SC","Noto Serif CJK SC",serif',fontWeight:600,fontSize:37,lineHeight:1.35}}>{card.source}</div>
+        </div>}
+      </AbsoluteFill>;
+    })}
+    {credits.roll && <div data-credit-roll="" style={{position:'absolute',top:0,left:75,right:75,textAlign:'center',
+      transform:'translateY('+(720-elapsed*68)+'px)',color:'#f3f5f4',textShadow:'0 2px 8px #071118'}}>
+      <div style={{height:76,fontSize:24,letterSpacing:7,color:'#c8ddd9'}}>素材出处</div>
+      {credits.cards.map((card,i)=><div key={i} data-credit-row={i} style={{height:160}}>
+        <div style={{fontSize:23,letterSpacing:4,color:'#add5ce',marginBottom:13}}>{card.role}</div>
+        <div style={{fontFamily:'"Songti SC","Noto Serif CJK SC",serif',fontSize:38,lineHeight:1.4,fontWeight:600}}>{card.source}</div>
+      </div>)}
+    </div>}
+  </AbsoluteFill>;
+}
+
+function FullPhoto({shot, prior, time, rendering}) {
+  const entering = shot?.presentation === 'full-photo';
+  const previous = prior?.presentation === 'full-photo';
+  if (!entering && !previous) return null;
+  const progress = Math.max(0,Math.min(1,(time-shot.start)/.85));
+  const fade = progress*progress*(3-2*progress);
+  if (!entering && fade===1) return null;
+  const pictures = [previous && fade<1 && prior, entering && shot].filter(Boolean);
+  return <AbsoluteFill data-full-photo="" style={{opacity:entering?1:1-fade}}>
+    {pictures.map(photo=><Img key={photo.file} src={media(photo.file,rendering)} data-full-photo-file={photo.file}
+      style={{...full,position:'absolute',objectFit:'cover',opacity:previous && entering && photo===shot ? fade : 1,
+        transform:'scale('+(1+.018*Math.max(0,Math.min(1,(time-photo.start)/(photo.end-photo.start))))+')'}}/>)}
+  </AbsoluteFill>;
+}
+
+function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals=[], credits, imagesOnly=false}) {
   const frame = useCurrentFrame(), time = frame/fps;
   const {isRendering} = useRemotionEnvironment();
   const index = shots.findIndex(s => frame < Math.ceil(s.end*fps));
@@ -103,15 +150,16 @@ function CityFilm({shots, captions, map, fps, routeStops, reveals=[], credits, i
   const blendSeconds=Math.min(.44,Math.max(0,introEnd-opening.end));
   const showTrack=time>=introEnd-blendSeconds;
   const Video=isRendering ? OffthreadVideo : Html5Video;
-  const particleStart=opening.end*.55;
+  const particleStart=opening.end*.74;
   const particleProgress=(time-particleStart)/(opening.end-particleStart);
   const onRoute = !!(shot && routeStops?.length && time >= routeStops[0].start);
   const cue = captionAtTime(captions,time);
   const group = reveals.find(g => time>=g.start && time<g.end);
   const showCredits = !imagesOnly && credits && time>=credits.start;
+  const district = districtAtlas && time < districtAtlas.end && districtAtlas.entries.findLast(row=>row.start<=time);
   return <AbsoluteFill style={{background:'#102020',color:'white',overflow:'hidden',fontFamily:'system-ui,sans-serif'}}>
     {!imagesOnly && <Html5Audio src={media('narration.wav',isRendering)}/>}
-    {showTrack && onRoute && !showCredits && <CityRoute time={time} stops={routeStops} fps={fps} shot={shot} prior={shots[index-1]} shots={shots} index={index} rendering={isRendering} media={media} Shot={Shot} map={map}/>}
+    {showTrack && onRoute && !district && !showCredits && shot.presentation!=='full-photo' && <CityRoute time={time} stops={routeStops} fps={fps} shot={shot} prior={shots[index-1]} shots={shots} index={index} rendering={isRendering} media={media} Shot={Shot} map={map} districtAtlas={districtAtlas} credits={credits}/>}
     {showTrack && shot && !onRoute && !showCredits && <SceneTrack shots={shots} index={index} frame={frame} map={map} fps={fps}/>}
     {time<introEnd && <Video data-city-approved-intro="" muted src={media(opening.introFile,isRendering)}
       style={{...full,position:'absolute',opacity:blendSeconds ? Math.min(1,(introEnd-time)/blendSeconds) : 1}}/>}
@@ -121,6 +169,9 @@ function CityFilm({shots, captions, map, fps, routeStops, reveals=[], credits, i
         <Img src={media(opening.particleFile,isRendering)} style={{...full,objectFit:'cover',
           position:'absolute',opacity:Math.min(1,Math.max(0,(particleProgress-.78)/.21))}}/>
       </AbsoluteFill>}
+    {showTrack && onRoute && !district && time>=introEnd && !showCredits && <TransferPanorama stops={routeStops} time={time} map={map} media={media} rendering={isRendering}/>}
+    {showTrack && onRoute && !district && !showCredits && <FullPhoto shot={shot} prior={shots[index-1]} time={time} rendering={isRendering}/>}
+    {district && <DistrictAtlas atlas={districtAtlas} row={district} map={map} media={media} rendering={isRendering}/>}
     {!imagesOnly && group?.style === 'place-name' && !showCredits && <>
       {shot.kind !== 'map' && <AbsoluteFill style={{background:'linear-gradient(90deg,rgba(25,17,11,.68),transparent 62%)'}}/>}
       <div data-city-reveal="" style={{position:'absolute',...(shot.kind === 'map' ? {right:72,bottom:150,textAlign:'right'} : {left:76,top:222}),
@@ -138,15 +189,14 @@ function CityFilm({shots, captions, map, fps, routeStops, reveals=[], credits, i
     </div>}
     {!imagesOnly && cue && <div data-caption="" style={{position:'absolute',left:48,right:48,bottom:28,textAlign:'center',
       paintOrder:'stroke fill',WebkitTextStroke:'2.6px #142020',textShadow:shadow,fontWeight:650}}>
-      <div lang="zh-CN" style={{fontSize:33,lineHeight:1.35}}>{cue.spokenWords
-        ? cue.spokenWords.map((word,i) => <span key={i} style={{visibility:time>=word.at?'visible':'hidden'}}>{word.text}</span>)
-        : cue.text}</div>
+      <div lang="zh-CN" style={{fontSize:33,lineHeight:1.35}}>{cue.text}</div>
       <div lang="en" style={{fontSize:24,lineHeight:1.25}}>{cue.en}</div>
     </div>}
-    {showCredits && <AbsoluteFill data-city-credits="" style={{justifyContent:'center',padding:'0 90px',boxSizing:'border-box'}}>
+    {showCredits && (credits.cards ? <FilmCredits credits={credits} time={time} rendering={isRendering}/> :
+      <AbsoluteFill data-city-credits="" style={{justifyContent:'center',padding:'0 90px',boxSizing:'border-box'}}>
       <h2 style={{fontSize:44,color:'#ecd5a7'}}>素材出处</h2>
       {credits.lines.map((line,i) => <div key={i} style={{fontSize:29,lineHeight:1.55}}>{line}</div>)}
-    </AbsoluteFill>}
+    </AbsoluteFill>)}
   </AbsoluteFill>;
 }
 export default function content({props}) {

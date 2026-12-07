@@ -59,7 +59,15 @@ export async function buildRoute(model, target, require, browser, city) {
       path.join(target, '城市模型.glb'),
       Buffer.from(await page.evaluate(() => window.exportCity()), 'base64'),
     );
+    if (model.stops.some(stop => stop.cityPanorama?.file === 'city-wide-model.jpg')) {
+      const wide = await page.evaluate(() => window.cityshot(0, 0));
+      await fs.writeFile(path.join(media, 'city-wide-model.jpg'), Buffer.from(wide, 'base64'));
+    }
     for (const [i, stop] of model.stops.entries()) {
+      if (stop.cityPanorama?.districtFile) {
+        const shot=await page.evaluate(index=>window.municipalShot(index),i);
+        await fs.writeFile(path.join(media,stop.cityPanorama.districtFile),Buffer.from(shot,'base64'));
+      }
       if (stop.approvedView) continue;
       // Match the preview timeline so camera moves are not resampled at playback.
       const fps = Math.max(30, Math.min(60, Math.round(model.fps || 30))),

@@ -164,6 +164,8 @@ def load_route(base, filename, shots, cue_starts, fps):
             raise ValueError('站点观察距离和飞行时长必须为正数')
         if type(stop.get('mapOnly', False)) is not bool:
             raise ValueError('mapOnly 须为布尔值')
+        if any(type(stop.get(k, False)) is not bool for k in ('streetScene','streetFlight')):
+            raise ValueError('streetScene、streetFlight 须为布尔值')
         stops.append(stop)
     if not stops:
         raise ValueError('三维模型需要至少一个叙事站点')
@@ -177,9 +179,19 @@ def load_route(base, filename, shots, cue_starts, fps):
                ((1-math.asinh(math.tan(math.radians(row['lat'])))/math.pi)*tiles/2-terrain['y'])*terrain['size']]
               for row in stops]
     legs = route_legs(network['roads'], points) if network else [None] * len(stops)
+    if spec.get('road_legs'):
+        for key, path_points in read(path.parent / spec['road_legs']).items():
+            i = int(key)
+            if not 0 < i < len(stops) or len(path_points) < 2 or any(
+                len(pt) != 2 or not all(map(math.isfinite, pt)) for pt in path_points
+            ) or math.dist(path_points[0], points[i-1]) > 1 or math.dist(path_points[-1], points[i]) > 1:
+                raise ValueError(f'公路走向与站点不符：{key}')
+            legs[i] = path_points
     mean_lat = sum(row['lat'] for row in stops) / len(stops)
     meters = 40075016.686 * math.cos(math.radians(mean_lat)) / (tiles * terrain['size'])
     for i, stop in enumerate(stops):
+        if stop.get('streetFlight') and (not i or not legs[i] or len(legs[i]) < 2):
+            raise ValueError(f"市区三维步行需要连接两站的路网或 road_legs：{stop['label']}")
         stop['walk'] = None if i == 0 else leg_steps(legs[i] or [points[i - 1], points[i]], annotations['roads'], meters)
         first = next(s for s in shots if s['start'] == stop['start'])
         hold = 0 if stop.get('mapOnly') else .35
@@ -196,4 +208,4 @@ def load_route(base, filename, shots, cue_starts, fps):
             raise ValueError(f"请缩短到站飞行或延长首镜以显示图片：{stop['label']}")
         stop['overviewSeconds'] = 0 if i else stop['flightSeconds'] * .53
     return dict(terrain=terrain, annotations=annotations, stops=stops, network=network, legs=legs, fps=fps,
-                attribution=spec['attribution']), texture
+                attribution=spec['attribution'], municipalOverview=bool(spec.get('municipal_overview'))), texture

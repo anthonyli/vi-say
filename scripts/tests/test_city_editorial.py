@@ -36,6 +36,7 @@ class CityEditorial(unittest.TestCase):
 
     def test_full_requires_each_topic_and_bound_detail(self):
         plan = dict(coverage={t:dict(cue='1',detail='渡口县',source='志书') for t in TOPICS})
+        self.assertTrue({'人物与文艺','地方诗文'}.issubset(plan['coverage']))
         for topic in TOPICS:
             missing = copy.deepcopy(plan)
             del missing['coverage'][topic]

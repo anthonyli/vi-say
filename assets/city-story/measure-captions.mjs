@@ -42,7 +42,7 @@ export async function measureCityCaptions() {
 
 // Exercise the displayed timeline, including backwards seeks, on the actual local player.
 export async function checkCityEndingAndReveals() {
-  const {reveals=[],credits,fps} = window.viSayPreview.props;
+  const {captions,reveals=[],credits,fps} = window.viSayPreview.props;
   const slider = document.querySelector('input[aria-label="进度"]');
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
   const issues = [];
@@ -56,7 +56,7 @@ export async function checkCityEndingAndReveals() {
       if (!expected && !element) return;
       if (element && expected && element.innerText.replace(/\s/g,'') === expected.replace(/\s/g,'')) {
         const frame = element.parentElement.getBoundingClientRect(), box = element.getBoundingClientRect();
-        if (box.top < frame.top-1 || box.bottom > frame.bottom+1 || element.scrollWidth > element.clientWidth+1) {
+        if ((!element.hasAttribute('data-credit-roll') && (box.top < frame.top-1 || box.bottom > frame.bottom+1)) || element.scrollWidth > element.clientWidth+1) {
           issues.push(time+'s 画面文字超出边界：'+expected);
         }
         return;
@@ -64,8 +64,30 @@ export async function checkCityEndingAndReveals() {
     } while (performance.now()<deadline);
     issues.push(time+'s 画面未按旁白切换：'+selector);
   }
+  for (const cue of captions) {
+    await at(cue.start, '[data-caption]', cue.text + cue.en);
+  }
   if (credits) {
-    await at(credits.start,'[data-city-credits]',['素材出处',...credits.lines].join(''));
+    if (credits.cards) {
+      for (const [i, card] of credits.cards.entries()) {
+        const selector = '[data-city-credit-card="'+i+'"]';
+        if (credits.roll) {
+          const row='[data-credit-row="'+i+'"]';
+          const t=credits.start+(720+76+i*160-360)/68;
+          await at(t,row,card.role+card.source);
+          const firstY=document.querySelector(row)?.getBoundingClientRect().top;
+          await at(t+.5,row,card.role+card.source);
+          if (!(document.querySelector(row)?.getBoundingClientRect().top<firstY)) issues.push('片尾署名未向上滚动：'+card.role);
+          await at(credits.start+(i+.5)*credits.secondsPerCard,'[data-credit-roll]', '素材出处'+credits.cards.map(c=>c.role+c.source).join(''));
+        } else {
+          await at(credits.start + (i + .5) * credits.secondsPerCard, selector+' [data-city-credit-text]', card.role + card.source);
+        }
+        const img = document.querySelector(selector+' img');
+        try { await img.decode(); } catch { issues.push('片尾实景未载入：'+card.file); }
+      }
+    } else {
+      await at(credits.start,'[data-city-credits]',['素材出处',...credits.lines].join(''));
+    }
     await at(0,'[data-city-credits]',null);
   }
   for (const group of reveals) {
@@ -80,16 +102,30 @@ export async function checkCityEndingAndReveals() {
 // Exercise every photo boundary on the published player. A declared transition
 // alone cannot prove that the outgoing image actually survives the handoff.
 export async function checkCityPictures() {
-  const {shots, fps, routeStops=[]} = window.viSayPreview.props;
+  const {shots, fps, districtAtlas, routeStops=[]} = window.viSayPreview.props;
   const slider=document.querySelector('input[aria-label="进度"]');
   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
   const issues=[];
+  const checkLeader=()=>{
+    const card=document.querySelector('[data-photo-transition]');
+    if(!card || Number(getComputedStyle(card).opacity)<.2)return;
+    const svg=document.querySelector('[data-photo-leader]');
+    const path=svg?.querySelector('path');
+    if(!path){issues.push('实景照片缺少地点连线');return;}
+    const reveal=1-Number(path.parentElement.getAttribute('stroke-dashoffset'));
+    const tip=path.getPointAtLength(path.getTotalLength()*reveal).matrixTransform(path.getScreenCTM());
+    const rect=card.getBoundingClientRect(), scale=rect.width/card.offsetWidth;
+    const dock=parseFloat(getComputedStyle(card).transformOrigin.split(' ')[1])*scale;
+    if(Math.abs(rect.left-tip.x)>2 || Math.abs(rect.top+dock-tip.y)>2)issues.push('实景照片动效与地点连线脱开');
+    if(card.dataset.photoTransition==='steady' && rect.width<svg.getBoundingClientRect().width*.64)
+      issues.push('展开后的实景图幅过小');
+  };
   const seek=async(frame,inspect,description)=>{
     set.call(slider,frame);slider.dispatchEvent(new Event('input',{bubbles:true}));
     const end=performance.now()+2000;
     do {
       await new Promise(r=>requestAnimationFrame(r));
-      if(inspect())return;
+      if(inspect()){checkLeader();return;}
     } while(performance.now()<end);
     issues.push(description+'（第 '+frame+' 帧）');
   };
@@ -110,7 +146,35 @@ export async function checkCityPictures() {
         Math.abs(video.currentTime-(Math.ceil(length*fps)-1)/fps)<.15;
     },'已确认的开场影片未覆盖指定时段');
   }
+  for(const [i,row] of (districtAtlas?.entries||[]).entries()){
+    const end=districtAtlas.entries[i+1]?.start ?? districtAtlas.end;
+    await seek(Math.floor((row.start+end)*fps/2),()=>{
+      const layer=document.querySelector('[data-district-atlas]');
+      return layer?.dataset.districtAtlas===row.name && layer.innerText.includes(row.detail) &&
+        (!row.name || layer.querySelector('[data-active-district]')?.getAttribute('data-active-district')===row.name) &&
+        (!row.file || loaded(layer.querySelector('img')));
+    },'区县图与旁白不符 '+row.name);
+  }
   for(const [i,stop] of routeStops.entries()){
+    const w=stop.cityPanorama;
+    const wideStart=stop.start-((w?.duringFlight ?? stop.streetFlight) ? 0 : (w?.seconds ?? 0));
+    if(w && wideStart+w.seconds*.3 >= (opening.introEnd ?? 0)){
+      await seek(Math.round((wideStart+w.seconds*.3)*fps),()=>{
+        const layer=document.querySelector('[data-city-panorama="'+i+'"]');
+        return layer && (w.districtFile ? loaded(layer.querySelector('[data-municipal-panorama]')) : layer.querySelector('canvas[data-national-map]')) &&
+          [routeStops[i-1],stop].every(s=>layer.innerText.includes(s.shortLabel||s.label));
+      },'换站未显示开场地形图与两站位置 '+stop.label);
+      await seek(Math.ceil((wideStart+w.seconds*.86)*fps),()=>{
+        const img=[...document.querySelectorAll('[data-city-panorama="'+i+'"] img')].find(img=>img.src.endsWith('/'+w.file));
+        return loaded(img) && img.src.endsWith('/'+w.file) && Number(getComputedStyle(img.parentElement).opacity)>.8;
+      },'换站未显示实景全景 '+stop.label);
+    }
+    if(stop.streetFlight){
+      await seek(Math.ceil((stop.start+stop.flightSeconds*.5)*fps),()=>{
+        const el = document.querySelector('[data-travel="flight"] video');
+        return el?.readyState>=2 && !el.error && el.currentSrc.split('#')[0].endsWith('/hop-'+i+'.mp4');
+      },'市区跟拍未显示三维路线 '+stop.label);
+    }
     if(stop.approvedView){
       const start=Math.ceil(stop.start*fps), last=start+Math.ceil(stop.flightSeconds*fps)-1;
       if(last>=Math.ceil((opening.introEnd ?? 0)*fps)){
@@ -133,6 +197,19 @@ export async function checkCityPictures() {
     const arrive=stop?.start===s.start;
     const flat=()=>document.querySelector('[data-city-layer="'+i+'"]');
     const bubble=()=>document.querySelector('[data-photo-transition]');
+    if(s.presentation==='full-photo'){
+      await seek(Math.floor((start+end)/2),()=>loaded(document.querySelector('[data-full-photo-file="'+s.file+'"]')),
+        '未显示全屏照片 '+s.file);
+      if(shots[i-1].presentation==='full-photo')await seek(start+Math.round(.42*fps),()=>{
+        const next=document.querySelector('[data-full-photo-file="'+s.file+'"]');
+        return loaded(next) && loaded(document.querySelector('[data-full-photo-file="'+shots[i-1].file+'"]')) && Number(next.style.opacity)>.1 && Number(next.style.opacity)<.9;
+      },'全屏照片未叠化 '+s.file);
+      continue;
+    }
+    if(s.presentation==='street-model'){
+      await seek(Math.floor((start+end)/2),()=>document.querySelector('[data-travel]') && !bubble(),'三维街区被照片遮挡');
+      continue;
+    }
     if(stop?.mapOnly){
       await seek(end-1,()=>{
         const view=document.querySelector('[data-stop]');
@@ -149,7 +226,7 @@ export async function checkCityPictures() {
         return loaded(img) && img.style.transform && img.src.endsWith('/'+s.file);
       },'没有显示本镜的运动照片 '+s.file);
     }
-    if(arrive || (s.kind!=='image' && shots[i-1].kind!=='image'))continue;
+    if(arrive || shots[i-1].presentation==='street-model' || (s.kind!=='image' && shots[i-1].kind!=='image'))continue;
     const effect=stop?s.photoTransition:s.transition;
     if(effect==='cut')continue; // Only a continuation of the identical asset may cut.
     if(!['dissolve','feather','city-wave','city-arch'].includes(effect)){

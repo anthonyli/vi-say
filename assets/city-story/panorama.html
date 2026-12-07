@@ -9,7 +9,7 @@
     }
     body {
       margin: 0;
-      background: radial-gradient(1200px 600px at 50% -10%, #20403f, #15282b 60%);
+      background: radial-gradient(1200px 600px at 50% -10%, #142e3b, #081a26 60%);
       color: #f1f4e8;
       font:
         16px/1.5 'PingFang SC',
@@ -48,7 +48,7 @@
     }
     .view {
       aspect-ratio: 16/9;
-      background: #c9d0ad;
+      background: #112e3b;
       touch-action: none;
       cursor: grab;
       color: #26413e;
@@ -68,7 +68,7 @@
       left: 16px;
       top: 14px;
       padding: 6px 14px;
-      border-radius: 999px;
+      border-radius: 5px;
       background: #102523cc;
       backdrop-filter: blur(6px);
       font-size: 15px;
@@ -76,6 +76,9 @@
       pointer-events: none;
       transition: opacity 0.3s;
     }
+    .hud {border-radius:2px;background:#0c2430dc;border-left:2px solid #73dacc;}
+    .hud span {display:block;color:#d3e6e8;font-size:13px;letter-spacing:.04em}
+    .hud .route-key::before {content:"";display:inline-block;width:20px;height:1px;background:#b8f0df;margin-right:7px;vertical-align:middle}
     .hud b {
       font-weight: 600;
       color: #aef3e5;
@@ -109,10 +112,10 @@
     button,
     select {
       padding: 8px 15px;
-      background: #234246;
+      background: #163744;
       color: #eff8ef;
       border: 1px solid #63847e;
-      border-radius: 999px;
+      border-radius: 5px;
       font: inherit;
       cursor: pointer;
       transition:
@@ -168,11 +171,11 @@
       <label
         >地点
         <select id="station">
-          <option value="-1">全程路线</option>
+          <option value="-1">市域全景</option>
         </select></label
       ><button id="out">缩小</button><button id="in">放大</button><button id="reset">回到全景</button>
       <small class="hint"
-        >拖动旋转，Shift＋拖动或右键拖动平移，滚轮缩放，点击地名飞过去；空格播放或暂停漫游，Home 回全景。</small
+        >拖动旋转，Shift＋拖动或右键拖动平移，滚轮缩放，点击区块或地名放大；空格播放或暂停漫游，Home 回全景。</small
       >
     </div>
     <small>{{CREDIT}} 建筑高度与地形起伏为示意；沿街补充的房屋为示意。</small>
@@ -193,7 +196,7 @@
     const MIN = 23,
       MAX = info.overviewRange * 2.2;
     // `cur` is what is on screen, `goal` is where input wants it; every frame eases cur toward goal.
-    const cur = { fx: 0, fz: 0, bearing: 0, tilt: 1.03, dist: info.overviewRange * 1.35 };
+    const cur = { fx: 0, fz: 0, bearing: 0, tilt: 1.23, dist: info.overviewRange * 1.02 };
     const goal = { ...cur, dist: info.overviewRange };
     let i = -1,
       point = null,
@@ -215,17 +218,25 @@
         Math.abs(cur.tilt - goal.tilt) * 60 +
         Math.abs(Math.log(cur.dist / goal.dist)) * 200 <
       0.4;
+    const districts=info.districts||[];
+    const selectedDistrict=()=>districts.find(d=>d.target===i);
     function label() {
       const text =
-        i === -1 ? '全程路线' : i < -1 ? info.landmarks[-i - 2] : info.stops[i].label;
+        i === -1 ? '{{CITY}}市域' : selectedDistrict()?.name ?? (i < -1 ? info.landmarks[-i - 2] : info.stops[i].label);
       if (shown !== text) {
-        hud.innerHTML = '<b>' + (i < -1 ? '特色建筑' : i === -1 ? '城市全景' : '第 ' + (i + 1) + ' 站') + '</b> · ' + text;
+        if(i===-1 && districts.length){
+          hud.replaceChildren();
+          const heading=document.createElement('b');heading.textContent='{{CITY}}市域';
+          const caption=document.createElement('span');caption.textContent=districts.length+' 个区县市';
+          const key=document.createElement('span');key.className='route-key';key.textContent='讲述路线';
+          hud.append(heading,caption,key);
+        }else hud.innerHTML = '<b>' + (selectedDistrict() ? '区县市' : i < -1 ? '特色建筑' : i === -1 ? '城市全景' : '第 ' + (i + 1) + ' 站') + '</b> · ' + text;
         shown = text;
       }
     }
     function draw() {
       const active = i < 0 ? info.stops.length - 1 : i;
-      const canvas = window.panoramaAt(cur.fx, cur.fz, cur.bearing, cur.tilt, cur.dist, active, i === -1 && cur.dist > 500);
+      const canvas = window.panoramaAt(cur.fx, cur.fz, cur.bearing, cur.tilt, cur.dist, active, i === -1 && cur.dist > 500,selectedDistrict()?.target ?? null);
       if (view.firstChild !== canvas) view.replaceChildren(canvas);
       view.dataset.station = i;
       view.dataset.range = cur.dist.toFixed(1);
@@ -270,13 +281,20 @@
       goal.fx = o.x;
       goal.fz = o.z;
       goal.bearing = i < 0 ? 0 : 0.46;
-      goal.tilt = i === -1 ? 1.03 : 0.69;
-      goal.dist = i === -1 ? info.overviewRange : i < -1 ? 68 : info.stops[i].range;
+      goal.tilt = i === -1 || selectedDistrict() ? 1.23 : .69;
+      goal.dist = i === -1 ? info.overviewRange : selectedDistrict()?.range ?? (i < -1 ? 68 : info.stops[i].range);
       // Keep the camera turn short: take the nearer way round.
       cur.bearing = goal.bearing + Math.atan2(Math.sin(cur.bearing - goal.bearing), Math.cos(cur.bearing - goal.bearing));
       wake();
     }
-    info.stops.forEach((s, k) => selector.add(new Option(s.label, k)));
+    const administrative=document.createElement('optgroup');
+    administrative.label='区县市';
+    for(const d of districts) administrative.append(new Option(d.name,d.target));
+    if (districts.length) selector.append(administrative);
+    const stations=document.createElement('optgroup');
+    stations.label='路线站点';
+    info.stops.forEach((s,k)=>stations.append(new Option(s.label,k)));
+    selector.append(stations);
     const buildings = document.createElement('optgroup');
     buildings.label = '特色建筑';
     info.landmarks.forEach((name, k) => buildings.append(new Option(name, -2 - k)));
@@ -388,7 +406,8 @@
           x = ((e.clientX - box.left) / box.width) * 1280,
           y = ((e.clientY - box.top) / box.height) * 720;
         const hit = window.mapHits?.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
-        if (hit) select(hit.target);
+        const region=hit?.target ?? ((i===-1 || selectedDistrict()) ? window.hitDistrict(x,y) : undefined);
+        if(region!==undefined) select(region);
       } else if (!reduce) {
         // Release with a little momentum so the turn eases out instead of stopping dead.
         spin = clamp(spin, -3, 3);

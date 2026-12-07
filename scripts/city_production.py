@@ -206,6 +206,12 @@ def build_review(plan_file, output):
             raise ValueError('分镜须从 0 开始并依旁白时间递增')
         kind = kinds[0]
         shot = dict(start=start, kind=kind, label=entry.get('label',''), credit=entry.get('credit',''))
+        if 'presentation' in entry:
+            style = entry['presentation']
+            if not ((style == 'full-photo' and kind == 'image') or
+                    (style == 'street-model' and entry.get('map') == 'local')):
+                raise ValueError('full-photo 需要三维路线中的照片，street-model 需要路线中的 local 地图')
+            shot['presentation'] = style
         section = entry.get('section', section)
         shot['section'] = section
         shot['supplement'] = entry.get('supplement')
@@ -275,6 +281,8 @@ def build_review(plan_file, output):
     mode = plan.get('map_mode', '3d' if full or plan.get('route3d') else '2d')
     if mode not in ('2d', '3d'):
         raise ValueError('map_mode 须为 3d 或 2d')
+    if mode != '3d' and any(s.get('presentation') for s in shots):
+        raise ValueError('full-photo 和 street-model 需要三维路线')
     if mode == '3d':
         route_file = plan.get('route3d', '路线模型.json')
         if not (base / route_file).is_file():
@@ -360,10 +368,9 @@ def build_review(plan_file, output):
             raise ValueError(f'制作提示请移出口播画面：{label}')
     check_forbidden_mentions(plan, labels)
     doc = dict(reveals=reveals, credits=credits, title=plan['title'], fps=fps, duration=duration, shots=shots, captions=captions, map=config)
-    if plan.get('caption_mode') == 'spoken':
-        if not aligned.get('audio_sha256') or not aligned.get('characters'):
-            raise ValueError('随口播字幕需要与最终 WAV 绑定的对齐字表')
-        doc['alignedCharacters'] = aligned['characters']
+    if plan.get('district_atlas'):
+        from city_motion import district_atlas
+        doc['districtAtlas'] = district_atlas(plan['district_atlas'], config['districts'], cue_starts, base, assets)
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.city-review-') as tmp:
@@ -371,7 +378,12 @@ def build_review(plan_file, output):
         data = tmp/'build.json'
         media = [[str(p), name] for p,name in assets.items()]
         if model:
-            from city_motion import overview_maps
+            from city_motion import contour_texture, overview_maps, transfer_panoramas
+            if model['terrain'].get('surface') != 'contour':
+                texture = contour_texture(model['terrain'], texture, config['districts'], tmp)
+            model['terrain']['surface'] = 'contour'
+            model['districts'] = config['districts']
+            media.extend(transfer_panoramas(model, (base / route_file).parent))
             media.extend(approved_views)
             media.extend(overview_maps(model, texture, tmp))
             doc['routeStops'] = model['stops']
@@ -383,6 +395,8 @@ def build_review(plan_file, output):
         export_captions(aligned, ready, ready/'media/narration.wav', plan.get('terms', []))
         (ready/'城市前审核对.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         sources = [f"{s['label']}　{s['credit']}".strip() for s in shots if s['credit']]
+        if 'districtAtlas' in doc:
+            sources += [doc['districtAtlas']['credit'], *(row['credit'] for row in doc['districtAtlas']['entries'] if row.get('credit'))]
         sources += [f"{topic}　{row['source']}" for topic, row in report['coverage'].items()]
         sources += [f"{name}　{shaders[name]['author']}　{shaders[name]['license']}　{shaders[name]['preview']}"
                     for name in dict.fromkeys(transitions) if name in shaders]
@@ -391,6 +405,10 @@ def build_review(plan_file, output):
             if prop.get('source'):
                 sources.append(f"市界　{prop.get('name', prop.get('adcode'))}　{prop['source']}")
         if model:
+            for stop in model['stops']:
+                wide = stop.get('cityPanorama', {})
+                if wide.get('credit'):
+                    sources.append(f"{wide['label']}　{wide['credit']}")
             sources.append(model['attribution'])
         if config['attribution']:
             sources.append(config['attribution'])

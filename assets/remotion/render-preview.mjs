@@ -36,9 +36,13 @@ export async function renderPreviewJobs(input, entry, jobs) {
   try {
     process.chdir(runtime.dir);
     const bundleDir = path.join(temporary, 'bundle');
+    // The render server serves regular files inside the bundle. Resolve shared
+    // media and version variants before bundling the offline player.
+    const publicDir = path.join(temporary, 'public');
+    await fs.cp(previewDir, publicDir, {recursive:true, dereference:true});
     const serveUrl = await runtime.bundler.bundle({
       entryPoint: path.join(here, 'src/preview-render-entry.jsx'),
-      publicDir: previewDir, outDir: bundleDir, rootDir: runtime.dir,
+      publicDir, outDir: bundleDir, rootDir: runtime.dir,
       webpackOverride: config => ({...config, cache: {type: 'memory'},
         resolve: {...config.resolve, alias: {...config.resolve?.alias, 'vi-say-preview-composition': entry},
           modules: [runtime.nodeModules, ...(config.resolve?.modules ?? [])]},
@@ -47,7 +51,7 @@ export async function renderPreviewJobs(input, entry, jobs) {
     });
     // Legacy custom previews use new URL('media/...', location.href), while
     // standard compositions use staticFile(). Support both without changing them.
-    try { await fs.symlink(path.join(previewDir, 'media'), path.join(bundleDir, 'media'), 'dir'); }
+    try { await fs.symlink(path.join(bundleDir, 'public', 'media'), path.join(bundleDir, 'media'), 'dir'); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     const options = {serveUrl, id: 'ApprovedPreview', inputProps: preview,
       chromiumOptions: {gl: process.env.VI_SAY_GL ?? (process.platform === 'darwin' ? 'angle' : 'swangle')}};

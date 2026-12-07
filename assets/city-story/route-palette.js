@@ -1,5 +1,7 @@
+import localStyle from './local-map-style.json';
 // Shared by the national opening, city flight and arrival markers.
 export const routeInk = {
+  local: localStyle,
   flight: '#91f6ff',
   glow: '#38cddd',
   highlight: '#edffff',

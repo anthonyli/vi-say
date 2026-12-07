@@ -119,7 +119,7 @@ function Trail({ idx, stops }) {
   );
 }
 // Which roads this leg uses and how far, highlighting the one the camera is on right now.
-function RouteCard({ walk, progress, target }) {
+function RouteCard({ walk, progress, target, street }) {
   const total = walk.steps.reduce((sum, step) => sum + step.meters, 0) || 1;
   let from = 0;
   const rows = walk.steps.map((step) => {
@@ -127,7 +127,7 @@ function RouteCard({ walk, progress, target }) {
     from = row.to;
     return row;
   });
-  const along = ease((progress - 0.22) / 0.68);
+  const along = street ? progress**3*(progress*(progress*6-15)+10) : ease((progress - 0.22) / 0.68);
   const found = rows.findIndex((row) => along <= row.to + 1e-6);
   const current = found < 0 ? rows.length - 1 : found;
   const length = walk.meters >= 1000 ? (walk.meters / 1000).toFixed(1) + ' 公里' : walk.meters + ' 米';
@@ -150,7 +150,7 @@ function RouteCard({ walk, progress, target }) {
     >
       <div style={{ fontSize: 16, letterSpacing: 2, color: '#b2e1d7' }}>前往 {target}</div>
       <div style={{ fontSize: 24, fontWeight: 650, margin: '2px 0 6px' }}>全程约 {length}</div>
-      {rows.map((row, k) => (
+      {rows.map((row, k) => (!street || k===current) && (
         <div
           key={k}
           style={{
@@ -179,7 +179,36 @@ function Photo({ s, Shot, map, fps }) {
     </AbsoluteFill>
   );
 }
-export function CityRoute({ time, stops, fps, shot, prior, shots, index, rendering, media, Shot, map }) {
+
+// The landed camera projects its focus to (320, 360) on the 1280 × 720 stage.
+// Move the frame's left edge along the same leader as it opens and retracts.
+const photoFrame = {left:390, top:59, width:842, height:510};
+const pin = {x:320,y:360}, elbow = {x:352,y:329};
+const diagonal = Math.hypot(elbow.x-pin.x,elbow.y-pin.y);
+const leaderLength = diagonal + photoFrame.left-elbow.x;
+const leaderPath = `M${pin.x} ${pin.y} L${elbow.x} ${elbow.y} H${photoFrame.left}`;
+
+function photoMotion(time, stop, next, shots, districtAtlas, credits) {
+  let first = stop.start + (stop.flightSeconds ?? 1.3);
+  let last = Math.min(stop.end, credits?.start ?? Infinity);
+  if (next?.cityPanorama && !(next.cityPanorama.duringFlight ?? next.streetFlight)) last = Math.min(last, next.start-next.cityPanorama.seconds);
+  if (districtAtlas?.entries.length) {
+    if (time < districtAtlas.entries[0].start) last = Math.min(last,districtAtlas.entries[0].start);
+    if (time >= districtAtlas.end) first = Math.max(first,districtAtlas.end);
+  }
+  for (const s of shots) {
+    if (s.presentation !== 'full-photo' && s.presentation !== 'street-model') continue;
+    if (s.end <= time) first = Math.max(first,s.end);
+    if (s.start > time) last = Math.min(last,s.start);
+  }
+  const span = Math.max(0,last-first);
+  if (!span) return {opening:0,closing:0,progress:0};
+  const opening = Math.min(1,Math.max(0,(time-first)/Math.min(.86,span*.40)));
+  const closing = Math.min(1,Math.max(0,(last-time)/Math.min(.76,span*.32)));
+  return {opening,closing,progress:Math.min(opening,closing)};
+}
+
+export function CityRoute({ time, stops, fps, shot, prior, shots, index, rendering, media, Shot, map, districtAtlas, credits }) {
   const i = stops.findLastIndex((s) => s.start <= time),
     stop = stops[i];
   if (!stop || !shot) return null;
@@ -192,11 +221,15 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
   if (i > 0 && inFlight && stop.overview) {
     return <RouteOverview previous={stops[i-1]} stop={stop} elapsed={local} media={media} rendering={rendering} index={i}/>;
   }
-  const shortHold =
-    shot.start === stop.start ? Math.min(0.78, (shot.end - stop.start - flightTime) * 0.62) : 0.78;
-  const opening = ease((local - flightTime + 0.18) / Math.max(0.33, shortHold));
-  const closing = ease((stop.end - time) / 0.58);
-  const visible = stop.mapOnly ? 0 : opening * closing;
+  const showPhoto = !stop.mapOnly && shot.presentation !== 'street-model';
+  const fromModel = prior?.presentation === 'street-model' && !inFlight;
+  const {opening,closing,progress} = photoMotion(time,stop,stops[i+1],shots,districtAtlas,credits);
+  const visible = showPhoto ? ease(progress) : 0;
+  const leader = ease(progress/.74), distance = leader*leaderLength;
+  const bend = Math.min(1,distance/diagonal);
+  const tipX = pin.x+(elbow.x-pin.x)*bend+Math.max(0,distance-diagonal);
+  const tipY = pin.y+(elbow.y-pin.y)*bend;
+  const scale = .035+.965*ease((progress-.10)/.90);
   const Video = rendering ? OffthreadVideo : Html5Video;
   const parts = stop.label.split(' · '),
     primary = parts.at(-1),
@@ -204,7 +237,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
   const fromShot = Math.ceil(shot.start * fps);
   const duration = Math.min(0.9, (shot.end - shot.start) * 0.36);
   const p = ease((frame - fromShot) / Math.max(1, Math.round(duration * fps)));
-  const mix = prior && prior.start >= stop.start - 0.002 && frame >= fromShot && p < 1;
+  const mix = prior && !fromModel && prior.start >= stop.start - 0.002 && frame >= fromShot && p < 1;
   const effect = shot.photoTransition;
   // A soft mask reveals the new picture over the still-opaque outgoing picture.
   const edge = -30 + 160 * p;
@@ -268,7 +301,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
           >
             <Video
               muted
-              {...(rendering ? {} : { pauseWhenBuffering: true })}
+              {...(rendering ? {} : { pauseWhenBuffering: false })}
               src={media('hop-' + k + '.mp4', rendering)}
               style={{ ...all, opacity: ease((leg.start + length - time) / 0.16) }}
             />
@@ -305,30 +338,31 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
             marginTop: 3,
           }}
         >
-          {wide ? '城市全景' : primary}
+          {wide ? '城市全景' : stop.streetFlight && inFlight ? stops[i-1].label+' → '+primary : primary}
         </div>
       </div>
-      {!inFlight && i > 0 && <Trail idx={i} stops={stops} />}
+      {!inFlight && i > 0 && !stop.streetScene && <Trail idx={i} stops={stops} />}
       {inFlight && stop.walk?.steps?.length > 0 && (
-        <RouteCard walk={stop.walk} progress={Math.max(0, Math.min(1, local / flightTime))} target={primary} />
+        <RouteCard walk={stop.walk} progress={Math.max(0, Math.min(1, local / flightTime))} target={primary} street={stop.streetFlight} />
       )}
-      {!stop.mapOnly && (
+      {showPhoto && (
         <>
-          <svg width="1280" height="720" style={{ position: 'absolute', inset: 0, opacity: visible }}>
-            <path d="M320 359 L352 329 L397 329" fill="none" stroke="#143e3e" strokeWidth="4" />
-            <path d="M320 359 L352 329 L397 329" fill="none" stroke="#c9f7e5" strokeWidth="2" />
+          <svg data-photo-leader="" width="1280" height="720" aria-hidden="true"
+            style={{position:'absolute',inset:0,opacity:ease(progress/.19),pointerEvents:'none'}}>
+            <g fill="none" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1" strokeDashoffset={1-leader}>
+              <path d={leaderPath} pathLength="1" stroke="#102e3a" strokeWidth="6"/>
+              <path d={leaderPath} pathLength="1" stroke="#a2efdf" strokeWidth="2.8"/>
+            </g>
+            <circle cx={pin.x} cy={pin.y} r="5" fill="#8fe9db" stroke="#e6fffb" strokeWidth="1.6"/>
           </svg>
           <div
             style={{
               position: 'absolute',
-              left: 390,
-              top: 59,
-              width: 842,
-              height: 510,
-              transformOrigin: '0 53%',
-              transform:
-                'translateX(' + -18 * (1 - visible) + 'px) scale(' + (0.86 + 0.14 * visible) + ')',
-              opacity: visible,
+              ...photoFrame,
+              boxSizing: 'border-box',
+              transformOrigin: `0px ${elbow.y-photoFrame.top}px`,
+              transform: `translate(${tipX-photoFrame.left}px,${tipY-elbow.y}px) scale(${scale})`,
+              opacity: ease((progress-.08)/.25),
               background: '#14272a',
               boxShadow: '0 12px 40px #17323775',
               border: '2px solid #c5d9ce',
@@ -336,7 +370,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
               overflow: 'hidden',
             }}
             data-photo-transition={
-              mix ? effect : opening < 1 ? 'arrival' : closing < 1 ? 'departure' : 'steady'
+              closing < 1 ? 'departure' : opening < 1 ? 'arrival' : mix ? effect : 'steady'
             }
           >
             {mix && effect?.startsWith('city-') && <CityPhotoInk p={p} mode={effect}/>}

@@ -1,0 +1,14 @@
+{
+  "ground": "#112e3b",
+  "relief": "#166380",
+  "contour": "#2594ac",
+  "grid": "#23444e",
+  "boundary": "#427781",
+  "water": "#0d3448",
+  "street": "#295460",
+  "artery": "#467f87",
+  "roof": "#285964",
+  "area": "#74e7d0",
+  "route": "#a5e7d8",
+  "label": "#ddfffb"
+}

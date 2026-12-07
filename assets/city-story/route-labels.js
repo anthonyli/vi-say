@@ -1,4 +1,5 @@
 import { routeInk } from './route-palette.js';
+import ink from './local-map-style.json';
 const geo = window.cityModel.annotations;
 export const places = geo.landmarks;
 export function annotate(
@@ -14,11 +15,13 @@ export function annotate(
   hits = null,
   trail = null,
 ) {
-  const wide = mode === 'wide',
+  const wide = mode === 'wide' || mode === 'districts',
     free = mode === 'free',
     used = [],
     W = 1280,
     H = 720;
+  const contour = window.cityModel.terrain.surface === 'contour';
+  const visibleNames = new Set();
   const lines = (path, col, width) => {
     ctx.beginPath();
     let count = 0;
@@ -47,10 +50,10 @@ export function annotate(
     return p[2] < 1 && p[2] > -1 && p[0] > 5 && p[0] < 1275 && p[1] > 16 && p[1] < 680;
   }
   function tag(p, name, kind, offsets, target = null) {
-    if (!ok(p)) return false;
+    if (!ok(p) || visibleNames.has(name)) return false;
     const road = kind === 'road',
       now = kind === 'now';
-    ctx.font = (road ? '550 20px' : '650 22px') + ' "PingFang SC",sans-serif';
+    ctx.font = (contour ? '500 20px' : road ? '550 20px' : '650 22px') + ' "PingFang SC",sans-serif';
     const w = ctx.measureText(name).width + (road ? 10 : 20),
       h = road ? 25 : 35;
     for (const [dx, dy] of offsets) {
@@ -68,8 +71,15 @@ export function annotate(
       // Keep labels clear of the route card (left column) while the camera is travelling.
       if (mode === 'flight' && trail && x < 345 && y + h > 100 && y < 430) continue;
       used.push([x, y, x + w, y + h]);
+      visibleNames.add(name);
       if (hits && target !== null) hits.push({ x, y, w, h, target });
-      if (road) {
+      if (contour) {
+        const tx=x+5, ty=y+(road ? 20 : 24);
+        if (!road) lines([p, [dx<0 ? x+w : x, y+h/2, p[2]]], ink.boundary, .9);
+        ctx.strokeStyle=ink.ground; ctx.lineWidth=2.5; ctx.lineJoin='round';
+        ctx.strokeText(name,tx,ty);
+        ctx.fillStyle=ink.label; ctx.fillText(name,tx,ty);
+      } else if (road) {
         ctx.strokeStyle = '#f5f7e8';
         ctx.lineWidth = 4.8;
         ctx.lineJoin = 'round';
@@ -89,7 +99,9 @@ export function annotate(
     }
     return false;
   }
-  const end = wide ? stops.length - 1 : index;
+  // On a satellite overview, let the relief and settlements establish the geography.
+  const landscape = (window.cityModel.terrain.surface === 'satellite' || contour) && (wide || (free && range > 550));
+  const end = contour && landscape ? stops.length-1 : landscape ? 0 : wide ? stops.length - 1 : index;
   for (let i = 1; i <= end; i++) {
     const f = i === index && !wide ? portion : 1;
     // The route hugs the ground (and the roads when a network is supplied); no flight arcs inside the city.
@@ -108,12 +120,13 @@ export function annotate(
     // The pale city terrain needs a narrow dark keyline under the opening's cyan.
     // Far shots would reduce a fixed-width line to a hair, so the stroke grows with the camera distance.
     const thick = Math.max(1, Math.min(3.2, range / 260));
-    lines(path, routeInk.edge, (active ? 6.6 : 4.4) * thick);
+    if (!contour) lines(path, routeInk.edge, (active ? 6.6 : 4.4) * thick);
     if (active) {
       ctx.shadowColor = routeInk.glow;
       ctx.shadowBlur = 9;
     }
-    lines(path, active ? routeInk.flight : routeInk.history, (active ? 3.6 : 2.5) * thick);
+    if(mode==='districts') ctx.globalAlpha=.7;
+    lines(path, active ? routeInk.flight : routeInk.history, contour ? (active ? 2 : 1) : (active ? 3.6 : 2.5) * thick);
     ctx.restore();
     if (active && portion > 0 && portion < 1) {
       const tip = path.at(-1);
@@ -134,6 +147,7 @@ export function annotate(
       }
     }
   }
+  if(mode==='districts') return;
   const offsets = [
     [14, -32],
     [-16, 31],
@@ -142,9 +156,12 @@ export function annotate(
     [2, -67],
     [-16, 60],
     [8, 73],
+    [9, -106],
+    [-10, -113],
   ];
   const seen = new Set();
-  const order = wide ? stops.map((_, i) => i) : Array.from({ length: index + 1 }, (_, j) => index - j);
+  const pins = [];
+  const order = wide || landscape ? stops.map((_, i) => i) : Array.from({ length: index + 1 }, (_, j) => index - j);
   for (const i of order) {
     const s = stops[i],
       key = s.label;
@@ -152,10 +169,14 @@ export function annotate(
     seen.add(key);
     const p = project(points[i]);
     if (!ok(p)) continue;
+    if (landscape) {
+      if (pins.some(other => Math.hypot(other[0] - p[0], other[1] - p[1]) < 90)) continue;
+      pins.push(p);
+    }
     const now = !wide && i === index && portion > 0.96;
     dot(p, now ? routeInk.pin : routeInk.pastPin, now ? 7 : 4);
     if (now && mode === 'near') continue;
-    tag(p, s.shortLabel || s.label, now ? 'now' : 'past', offsets, i);
+    tag(p, (landscape && s.regionLabel) || s.shortLabel || s.label, now ? 'now' : 'past', offsets, i);
   }
   if (wide || range > 550) return;
   for (const [k, l] of geo.landmarks.entries()) {

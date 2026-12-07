@@ -13,32 +13,6 @@ import {checkCityEndingAndReveals, checkCityPictures, measureCityCaptions} from 
 const [input, destination] = process.argv.slice(2);
 const target = path.resolve(destination);
 const {doc, assets, model} = JSON.parse(await readFile(input, 'utf8'));
-if (doc.alignedCharacters) {
-  const segmenter = new Intl.Segmenter('zh', {granularity: 'word'});
-  const timings = doc.alignedCharacters;
-  let position = 0;
-  for (const cue of doc.captions) {
-    const words = [];
-    let leading = '';
-    for (const {segment} of segmenter.segment(cue.text)) {
-      const letters = Array.from(segment.toLowerCase()).filter(c => /[\p{L}\p{N}]/u.test(c));
-      if (!letters.length) {
-        if (words.length) words[words.length - 1].text += segment;
-        else leading += segment;
-        continue;
-      }
-      const at = timings[position]?.start;
-      for (const letter of letters) {
-        if (timings[position++]?.char !== letter) throw new Error('字幕与对齐字表不一致：' + cue.text);
-      }
-      words.push({at: Math.max(cue.start, Math.min(at, cue.end - 1 / doc.fps)), text: leading + segment});
-      leading = '';
-    }
-    cue.spokenWords = words;
-  }
-  if (position !== timings.length) throw new Error('字幕未覆盖完整对齐字表');
-  delete doc.alignedCharacters;
-}
 const {dir} = await prepareRuntime();
 const preview = await buildHtmlPreview(doc, assets, target, {dir, nodeModules: path.join(dir, 'node_modules')}, {
   compositionEntry: fileURLToPath(new URL('./review.jsx', import.meta.url)),

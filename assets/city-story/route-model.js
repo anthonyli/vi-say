@@ -1,7 +1,9 @@
 import * as T from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { districtLayer } from './district-map.js';
 import { cityLights } from './relief-lights.js';
 import { annotate, places } from './route-labels.js';
+import ink from './local-map-style.json';
 const { terrain: data, stops, attribution } = window.cityModel;
 const network = window.cityModel.network;
 const legs = window.cityModel.legs || [];
@@ -14,13 +16,17 @@ const W = 1280,
 const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(SCALE);
 renderer.setSize(W, H);
-const drawTerrain = cityLights(renderer, W * SCALE, H * SCALE);
-renderer.setClearColor(0xc9d0ad);
+const satellite = data.surface === 'satellite';
+const contour = data.surface === 'contour';
+const mappedTexture = satellite || contour;
+const drawTerrain = mappedTexture ? (scene, view) => renderer.render(scene, view) : cityLights(renderer, W * SCALE, H * SCALE);
+const horizon = contour ? ink.ground : 0xc9d0ad;
+renderer.setClearColor(horizon);
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 const scene = new T.Scene();
 // Fog, clear colour and the ground skirt share one tone so the far edge of the model dissolves instead of showing a seam.
-scene.fog = new T.FogExp2(0xc9d0ad, 0.00048);
+scene.fog = new T.FogExp2(horizon, 0.00048);
 const camera = new T.PerspectiveCamera(43, W / H, 0.7, 15000);
 const { w, h, size, gw, gh } = data;
 const tiles = 2 ** data.zoom;
@@ -68,6 +74,19 @@ function point(s) {
   return new T.Vector3(x, alt(x, z) + 0.22, z);
 }
 const pts = stops.map(point);
+// Match the active stop to its real administrative area once, then project only that area in wide views.
+const districtShapes = (window.cityModel.districts?.features ?? []).map(({geometry}) => {
+  const polygons = geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates];
+  const bounds = new Path2D();
+  const rings = polygons.flatMap(polygon => polygon.map(ring => ring.map(([lon,lat],i) => {
+    if (i) bounds.lineTo(lon,lat); else bounds.moveTo(lon,lat);
+    return point({lon,lat});
+  })));
+  return {bounds, rings};
+});
+const hitTest = document.createElement('canvas').getContext('2d');
+const districtForStop = stops.map(stop => districtShapes.find(district =>
+  hitTest.isPointInPath(district.bounds, stop.lon, stop.lat, 'evenodd')));
 const tex = new T.TextureLoader().load(textureUrl);
 tex.colorSpace = T.SRGBColorSpace;
 tex.anisotropy = 16;
@@ -101,7 +120,7 @@ fadeCanvas.width = fadeCanvas.height = 128;
 }
 const terrainMesh = new T.Mesh(
   geom,
-  new T.MeshStandardMaterial({
+  mappedTexture ? new T.MeshBasicMaterial({map: tex, toneMapped: false}) : new T.MeshStandardMaterial({
     map: tex,
     color: 0xfff0d9,
     roughness: 0.93,
@@ -118,7 +137,14 @@ const skirt = new T.Mesh(
 );
 skirt.position.set(w / 2, -0.05, h / 2);
 skirt.name = 'Ground';
+skirt.visible = !mappedTexture;
 scene.add(skirt);
+if (contour) {
+  const planeSize = Math.max(w,h)*6;
+  const grid = new T.GridHelper(planeSize, 120, ink.grid, ink.grid);
+  grid.position.set(w/2, -10, h/2);
+  scene.add(grid);
+}
 scene.add(new T.HemisphereLight(0xfff3df, 0x6d7a68, 1.2));
 const light = new T.DirectionalLight(0xfff0d2, 2.05);
 light.position.set(-300, 470, -230);
@@ -162,31 +188,39 @@ function jitter(baseHex, seed, hueRange, lightRange) {
   return tint.getHex();
 }
 const centroids = [];
-for (const [height, poly] of data.buildings) {
+const roofEdges = [];
+const streetRoofs = [0x36738b,0x417d93,0x538ba3,0x40778c,0x647e9c,0x49849b,0x648b9d];
+for (const [height, poly, holes=[]] of data.buildings) {
   const landmark = places.find((l) => inside(l.xz, poly));
   const p = poly;
   if (p.length < 3) continue;
   centroids.push([p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]);
   const y = alt(...p[0]) + 0.1,
-    top = y + Math.max(1.05, Math.min(12, height * 0.23));
-  const floor = p.map(([x, z]) => [x, y - 0.5, z]),
-    roof = p.map(([x, z]) => [x, top, z]);
+    top = y + (data.streetDetail ? Math.max(.36,Math.min(12,height*.087)) : Math.max(1.05, Math.min(12, height * 0.23)));
   const seed = footprintSeed(p);
-  const roofColor = landmark ? 0x3fc2bd : jitter(0xf1ead8, seed, 0.02, 0.07);
+  const roofColor = contour ? (landmark ? ink.area : data.streetDetail ? streetRoofs[Math.abs(Math.round(seed*101))%streetRoofs.length] : ink.roof) : landmark ? 0x3fc2bd : jitter(0xf1ead8, seed, 0.02, 0.07);
+  const rings=[p,...holes];
+  const roof = rings.flat().map(([x,z])=>[x,top,z]);
+  const contourRing = ring=>ring.map(([x,z])=>new T.Vector2(x,z));
   for (const [a, b, c] of T.ShapeUtils.triangulateShape(
-    p.map(([x, z]) => new T.Vector2(x, z)),
-    [],
+    contourRing(p), holes.map(contourRing),
   ))
     tri(roof[a], roof[b], roof[c], roofColor);
-  for (let a = 0; a < p.length; a++) {
-    let b = (a + 1) % p.length,
-      c = landmark
+  for (const ring of rings) for (let a = 0; a < ring.length; a++) {
+    const b = (a + 1) % ring.length;
+    const [x,z]=ring[a], [nx,nz]=ring[b];
+    const c = contour ? (data.streetDetail ? (nx-x>nz-z ? 0x2c536c : 0x1d3e54) : ink.street) : landmark
         ? 0x2f9d97
-        : jitter(p[b][0] - p[a][0] > 0 ? 0xaab8a9 : 0x7f9690, seed + a, 0.025, 0.08);
-    tri(floor[a], roof[a], roof[b], c);
-    tri(floor[a], roof[b], floor[b], c);
+        : jitter(nx>x ? 0xaab8a9 : 0x7f9690, seed + a, 0.025, 0.08);
+    tri([x,y-.5,z], [x,top,z], [nx,top,nz], c);
+    tri([x,y-.5,z], [nx,top,nz], [nx,y-.5,nz], c);
+    if(data.streetDetail) roofEdges.push(x,top+.018,z,nx,top+.018,nz);
   }
 }
+const edgeGeometry=new T.BufferGeometry();
+edgeGeometry.setAttribute('position',new T.Float32BufferAttribute(roofEdges,3));
+const edgeMesh=new T.LineSegments(edgeGeometry,new T.LineBasicMaterial({color:0x83adbc,transparent:true,opacity:.36,toneMapped:false}));
+if(roofEdges.length) scene.add(edgeMesh);
 // Cast short directional contact shadows on the model terrain.
 for (const [, poly] of data.buildings) {
   const ring = poly;
@@ -196,7 +230,7 @@ for (const [, poly] of data.buildings) {
     ring.map(([x, z]) => new T.Vector2(x, z)),
     [],
   ))
-    tri(roof[a], roof[b], roof[c], 0x72897c);
+    tri(roof[a], roof[b], roof[c], contour ? ink.ground : 0x72897c);
 }
 for (const [x, z] of data.trees) {
   const y = alt(x, z),
@@ -208,7 +242,7 @@ for (const [x, z] of data.trees) {
     z + radius * Math.sin(j * 1.2566),
   ]);
   for (let j = 0; j < 5; j++)
-    tri(base[j], base[(j + 1) % 5], [x, y + height, z], j < 2 ? 0x678f77 : 0x547e6b);
+    tri(base[j], base[(j + 1) % 5], [x, y + height, z], contour ? ink.roof : j < 2 ? 0x678f77 : 0x547e6b);
 }
 
 // ---- Road ribbons laid on the terrain (1 model unit is roughly 15 m, so widths are exaggerated). ----
@@ -220,7 +254,16 @@ const ROAD_STYLE = {
   tertiary: [1.15, 0x969c96],
   minor: [0.9, 0xa3a8a0],
   service: [0.7, 0xaaaea6],
+  path: [.32, 0x879292],
 };
+if (data.streetDetail) {
+  for (const ring of network?.water || []) {
+    const points = ring.map(([x,z])=>new T.Vector2(x,z));
+    for (const triangle of T.ShapeUtils.triangulateShape(points,[])) {
+      tri(...triangle.map(i => [points[i].x,alt(points[i].x,points[i].y)+.15,points[i].y]), 0x17617a);
+    }
+  }
+}
 function resample(path, spacing) {
   const out = [];
   for (let k = 1; k < path.length; k++) {
@@ -232,6 +275,7 @@ function resample(path, spacing) {
   return out;
 }
 const roadList = network?.roads ?? [];
+let roadMesh;
 {
   const position = [],
     color = [],
@@ -240,7 +284,7 @@ const roadList = network?.roads ?? [];
     const style = ROAD_STYLE[road.cls];
     if (!style) continue;
     const [width, hex] = style;
-    paint.set(hex);
+    paint.set(contour ? (width >= 1.4 ? ink.artery : ink.street) : hex);
     const line = resample(road.path, 6);
     if (line.length < 2) continue;
     const left = [],
@@ -264,8 +308,8 @@ const roadList = network?.roads ?? [];
       if (line[k][0] < 0 || line[k][0] > w || line[k][1] < 0 || line[k][1] > h) continue;
       const quad = [vertex(left[k]), vertex(right[k]), vertex(left[k + 1]), vertex(right[k + 1])];
       for (const [a, b, c] of [
-        [0, 1, 2],
-        [1, 3, 2],
+        [0, 2, 1],
+        [1, 2, 3],
       ]) {
         position.push(...quad[a], ...quad[b], ...quad[c]);
         for (let j = 0; j < 3; j++) color.push(paint.r, paint.g, paint.b);
@@ -285,15 +329,16 @@ const roadList = network?.roads ?? [];
     );
     const roads = new T.Mesh(
       g,
-      new T.MeshStandardMaterial({
+      new (contour ? T.MeshBasicMaterial : T.MeshStandardMaterial)({
         vertexColors: true,
-        roughness: 0.95,
+        ...(contour ? {toneMapped:false} : {roughness:.95}),
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
     );
     roads.name = 'Roads';
+    roadMesh = roads;
     scene.add(roads);
   }
 }
@@ -390,7 +435,7 @@ function addHouse(cx, cz, width, depth, theta, height, gable) {
   }
 }
 let houseCount = 0;
-if (roadList.length) {
+if (roadList.length && !mappedTexture) {
   const solid = new Map(),
     roadSamples = new Map(),
     placed = new Map();
@@ -478,7 +523,8 @@ blocks.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
 blocks.computeVertexNormals();
 const blockMesh = new T.Mesh(
   blocks,
-  new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.85, metalness: 0.03 }),
+  contour ? new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}) :
+    new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.85, metalness: 0.03 }),
 );
 blockMesh.name = 'Buildings and vegetation';
 scene.add(blockMesh);
@@ -493,6 +539,26 @@ function project(pt) {
   let p = pt.clone().project(camera);
   return [((1 + p.x) * W) / 2, ((1 - p.y) * H) / 2, p.z];
 }
+function drawDistrict(index, opacity) {
+  const district = districtForStop[index];
+  if (!district || opacity <= 0) return;
+  ctx.save();
+  ctx.beginPath();
+  for (const ring of district.rings) {
+    ring.forEach((point,i) => {
+      const [x,y] = project(point);
+      if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+    });
+    ctx.closePath();
+  }
+  ctx.globalAlpha = opacity * .63;
+  ctx.fillStyle = ink.area;
+  ctx.fill('evenodd');
+  ctx.strokeStyle = ink.area;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+}
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const smoother = (t) => {
   t = clamp01(t);
@@ -503,19 +569,29 @@ const lerpAngle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) 
 window.ready = () => tex.image?.naturalWidth > 0;
 
 const ground = (x, z, delta = 0) => new T.Vector3(x, alt(x, z) + delta, z);
-const bounds = new T.Box3().setFromPoints(pts),
+const regions=districtLayer(window.cityModel.districts?.features||[],point,project,ctx,-2-places.length);
+const municipal=contour && !regions.bounds.isEmpty() && regions.bounds.min.x>=0 && regions.bounds.min.z>=0 &&
+  regions.bounds.max.x<=w && regions.bounds.max.z<=h;
+const bounds = municipal ? regions.bounds : new T.Box3().setFromPoints(pts),
   center = bounds.getCenter(new T.Vector3());
 const overviewRange =
   Math.max(
     ...stops.map((s) => s.range),
     bounds.max.x - bounds.min.x,
-    (bounds.max.z - bounds.min.z) * 1.72,
+    (bounds.max.z - bounds.min.z) * (municipal ? 1.38 : 1.72),
   ) * 1.12;
 function aim(focus, radius, bearing, tilt, shift) {
   // At very large radius (the opening wide shot) 0.2/radius alone drops
   // toward zero, leaving almost no fog to hide the terrain plane's far
   // edge. Flooring it keeps that edge fading into the background.
-  scene.fog.density = Math.max(0.00016, Math.min(0.00048, 0.2 / radius));
+  scene.fog.density = mappedTexture ? 0.07 / radius : Math.max(0.00016, Math.min(0.00048, 0.2 / radius));
+  if (mappedTexture) {
+    blockMesh.visible = radius < 600;
+    edgeMesh.visible = radius < 230;
+    if (contour && roadMesh) roadMesh.visible = radius < 600;
+  }
+  camera.far = Math.max(15000, radius+Math.hypot(w,h)*2);
+  camera.near = Math.max(.7, radius/3600);
   camera.setViewOffset(W, H, W * shift, 0, W, H);
   camera.position
     .copy(focus)
@@ -539,10 +615,10 @@ function legGeometry(i) {
   const a = pts[i - 1],
     b = pts[i];
   const raw = legs[i]?.length > 1 ? legs[i] : [[a.x, a.z], [b.x, b.z]];
-  const dense = resample(raw, 2.5);
+  const dense = resample(raw, stops[i].streetFlight ? .5 : 2.5);
   const n = dense.length;
   // Light moving average rounds off sharp corners; the ends stay pinned to the stops.
-  const path = dense.map((p, k) => {
+  const path = stops[i].streetFlight ? dense : dense.map((p, k) => {
     const r = Math.min(10, k, n - 1 - k);
     if (!r) return p;
     let x = 0,
@@ -617,15 +693,37 @@ function renderShot(index, progress) {
   if (index === 0) {
     const wide = progress <= 0.53;
     const u = smoother(Math.max(0, (progress - 0.53) / 0.47));
-    const focus = center.clone().lerp(pts[0], u);
-    const radius = Math.exp(lerp(Math.log(overviewRange), Math.log(s.range), u));
-    aim(focus, radius, 0.46 * u, 1.03 - 0.34 * u, 0.25 * u);
+    const wideFocus = center.clone();
+    let wideRange = overviewRange, wideTilt = 1.03;
+    if (mappedTexture && !municipal) {
+      // Frame the photographed area edge to edge, keeping the labelled towns in view.
+      wideTilt = Math.PI / 2 - .025;
+      const halfHeight = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+      const halfWidth = halfHeight * camera.aspect;
+      wideRange = Math.min(overviewRange, .47 * w / halfWidth, .47 * h / halfHeight);
+      const xMargin = wideRange * halfWidth * 1.04, zMargin = wideRange * halfHeight * 1.06;
+      wideFocus.x = T.MathUtils.clamp(wideFocus.x, xMargin, w - xMargin);
+      wideFocus.z = T.MathUtils.clamp(wideFocus.z, zMargin, h - zMargin);
+    }
+    if (municipal) wideTilt=1.23;
+    const focus = wideFocus.lerp(pts[0], u);
+    const radius = Math.exp(lerp(Math.log(wideRange), Math.log(s.range), u));
+    aim(focus, radius, 0.46 * u, lerp(wideTilt, .69, u), 0.25 * u);
+    if (municipal && wide) regions.draw(null,true,[]);
+    else if (contour) drawDistrict(0, Math.max(0, 1-u*3));
     annotate(ctx, project, ground, stops, pts, 0, wide ? 'wide' : u > 0.96 ? 'near' : 'flight', radius, u, null, trail);
     return canvas;
   }
   // After the previous stop is told: pull back to frame the city, then follow the road to the next stop.
   const g = legGeometry(index);
   const prevRange = stops[index - 1].range;
+  if (s.streetFlight) {
+    const along = smoother(progress), [x,z] = pointAt(g,along);
+    const radius = lerp(prevRange,s.range,along) + Math.min(16,g.length*.18)*Math.sin(Math.PI*along)**2;
+    aim(ground(x,z,.22),radius,.46,.69,.25);
+    annotate(ctx,project,ground,stops,pts,index,progress>.98?'near':'flight',radius,along,null,trail);
+    return canvas;
+  }
   const panorama = T.MathUtils.clamp(460 + g.length * 0.25, 520, 1000);
   const chase = T.MathUtils.clamp(70 + g.length * 0.2, 150, 520);
   const along = smoother((progress - 0.22) / 0.68);
@@ -679,16 +777,21 @@ window.cityshot = (index, progress) => {
 };
 window.tourShot = (index, progress) => renderShot(index, progress);
 const focusOf = (index) => {
+  const district=regions.districts.find(d=>d.target===index);
+  if(district) return {x:district.anchor.x,z:district.anchor.z};
   const landmark = index < -1 ? places[-index - 2] : null;
   const origin = landmark ? ground(...landmark.xz, 0.22) : index < 0 ? center : pts[index];
   return { x: origin.x, z: origin.z };
 };
 window.focusOf = focusOf;
 // Free camera: absolute focus so the page can tween smoothly between any two views.
-window.panoramaAt = (fx, fz, bearing, tilt, range, active = stops.length - 1, wide = false) => {
+window.panoramaAt = (fx, fz, bearing, tilt, range, active = stops.length - 1, wide = false, selected = null) => {
   const target = ground(Math.max(0, Math.min(w, fx)), Math.max(0, Math.min(h, fz)), 0.22);
   aim(target, range || overviewRange, bearing, tilt, 0);
   window.mapHits = [];
+  const regional=municipal && (wide || selected!==null);
+  if (regional) regions.draw(selected,true,window.mapHits);
+  else if (contour && range > 550) drawDistrict(Math.max(0,active),1);
   annotate(
     ctx,
     project,
@@ -696,7 +799,7 @@ window.panoramaAt = (fx, fz, bearing, tilt, range, active = stops.length - 1, wi
     stops,
     pts,
     active < 0 ? stops.length - 1 : active,
-    wide ? 'wide' : 'free',
+    regional ? 'districts' : wide ? 'wide' : 'free',
     range || overviewRange,
     1,
     window.mapHits,
@@ -716,12 +819,20 @@ window.panorama = (index, bearing, tilt, range, panX = 0, panZ = 0) => {
     index === -1 && range > 500,
   );
 };
-window.viewInfo = { overviewRange, stops, landmarks: places.map((l) => l.name), houses: houseCount };
+window.municipalShot=(index)=>{
+  const district=districtForStop[index];
+  const selected=regions.districts[districtShapes.indexOf(district)]?.target;
+  window.panoramaAt(center.x,center.z,0,1.23,overviewRange,index,true,selected);
+  return canvas.toDataURL('image/jpeg',.94).split(',')[1];
+};
+window.hitDistrict = regions.hit;
+window.viewInfo = { districts:(municipal?regions.districts:[]).map(({target,name,range})=>({target,name,range})), overviewRange, stops, landmarks: places.map((l) => l.name), houses: houseCount };
 window.exportCity = async () => {
   const content = new T.Group();
   for (const item of scene.children)
     if (item.isMesh && item.name !== 'Ground') {
       let mesh = item.clone();
+      mesh.visible = true;
       mesh.name = item.name || 'City model';
       content.add(mesh);
     }
@@ -737,7 +848,7 @@ window.exportCity = async () => {
   content.add(ptsGroup);
   content.userData = {
     attribution,
-    note: 'Building heights and local terrain relief are illustrative; infill houses along mapped streets are illustrative.',
+    note: mappedTexture ? 'Building footprints follow the source data. Building heights and relief are illustrative.' : 'Building heights and local terrain relief are illustrative; infill houses along mapped streets are illustrative.',
   };
   const file = await new GLTFExporter().parseAsync(content, { binary: true });
   return await new Promise((resolve) => {

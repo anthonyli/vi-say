@@ -17,13 +17,19 @@ metadata:
 
 | 路线 | 固定入口 | 要点 |
 |---|---|---|
-| 城市介绍／城市人文片 | [城市介绍路线](references/routes/city-story.md) | 完整片沿一条路线讲全城市生活、文化来历和当代发展。配音前用 `city-check-script` 核对各题材原句，`city-review` 用实际声画复核，逐版交有声 HTML。完整城市片默认使用三维全国开场和本地三维路线，城名随口播单个替换。使用 [route3d 与 city-render](references/tools/city-production.md#三维路线离线全景与图片转场)，城市封面用同页 city-poster 录入本城实景与物件。专题按指定范围 |
+| 城市介绍／城市人文片 | [城市介绍路线](references/routes/city-story.md) | 完整片沿一条路线讲城市生活、文化来历和当代发展。配音前用 `city-check-script` 核对各题材原句，`city-review` 用实际声画复核，逐版交有声 HTML。完整城市片默认使用三维全国开场和本地三维路线，城名标注随口播单个替换，中英字幕按意群整条同时出现。使用 [route3d 与 city-render](references/tools/city-production.md#三维路线离线全景与图片转场)，城市封面用同页 city-poster 录入本城实景与物件。专题按指定范围 |
 | 小龙讲解（GitHub、产品、知识） | `production.py init` → `review`（HTML 前审＋自查）→ `render`，见 [production.md](references/tools/production.md) | 默认 comic 漫画积木主题，不另写渲染工程 |
 | 播客／访谈精华 | [播客精华路线](references/tools/podcast-highlights.md) | 静音原画铺满画幅，新旁白讲重点，标签与气泡在讲到时出现 |
 | 有原始讲解的录屏精剪 | `prepare_recording.py` → HTML 前审 → `production.py render-recorded-edit`，见 [原声录屏剪辑](references/tools/recorded-video.md) | 原片顺序、原声、原速、原画幅；只剪冗余口头禅等，叠普通字幕和必要关键词气泡，保留真实操作连续性 |
 | 无声录屏素材制作 | [录屏分流](references/tools/recorded-video.md#先区分原声成片与录屏素材) → 脚本、按需配音、连续视频编排 → 公共 HTML 播放器；自编工程用 `production.py publish-preview` 保存版本 | 演示缺少讲解时可适当补 TTS，优先使用当前视频音色；真实操作保持连续 |
 | 录屏漫画增强（明确选择漫画风时） | `assets/remotion/render-recorded.mjs`，见 [漫画录屏](references/tools/remotion.md#完整录屏的漫画积木路线) | 新配音、字幕或关键词气泡本身不代表选择漫画风 |
 | 企业产品片 | `--preset studio`，见 [产品演示动效](references/tools/business-effects.md) | 可隐藏角色；先用 `production.py catalog` 查实际模块 |
+
+### 完整城市片的人物与诗文
+
+- **地方诗文**要在途经相关区县时读出原句，给出作者或文献出处、篇名，以及作品与当地的关系。画面标明实景拍摄地点，留到整句读完。
+- **历史人物**要讲明人物和此地的关系，再讲一件有出处的事或作品。籍贯、任职地与事件发生地分别核实。
+- 核稿与有声前审分别检查 `地方诗文` 和 `人物与文艺`。两项都须能定位到实际口播与来源。查无可靠古诗时，按[城市介绍路线](references/routes/city-story.md#查证与取材)选当地可核实的歌谣、散文或题刻。
 
 用户用单期作品举例改技能时，只更新技能及相关测试。
 
@@ -46,8 +52,8 @@ metadata:
 | 11. 检查与交付 | [delivery.md](references/stages/delivery.md) | 交付组合、实际检查记录 |
 
 - 新制完整视频默认先做 [HTML 前审](references/workflow.md#html-前审)。用户确认预览、进入完整发布交付时，先用 `production.py promote-delivery` 将前审清单转为正式清单，再渲染 MP4、核对三比例发布海报与发布文案，并对正式清单运行 `check-delivery`。已有同范围正式清单的局部修改沿用 `revise-delivery`。明确要求先看海报、仅制作海报或跳过 HTML 时，按对应约定执行。
-- 新城市沿用公共三维地形飞行、路网总览和照片转场，用本期地点、路线和图像驱动。修订从用户认可的具体版本起步。只看 HTML 时交有声入口；获准成片后，从同版前审导出并交齐约定产物。见[城市片修订与交接](references/routes/city-story.md#城市片修订与交接)。
-- 所有城市片沿用同一套前审目录。顶层 `index.html` 打开最新版，`v1/`、`v2/` 等保留各版，媒体放 `共享资源/`，可外发的离线 ZIP 放 `分享包/`；`配套文件/` 下按「播放与试听」「字幕与文稿」「资料与核对」「技术文件」归类。换城市、换委托人或自编播放器时均适用。
+- 新城市沿用青蓝等高线地图风格。市域全景显示区县分界和地名，选中区块和进城粒子用薄荷青。市区步行沿实测路网跟拍，镜头能看清道路两侧的建筑。片头已经落到实景时，接住同一地点再推进叙事。全域介绍逐区、县、市讲当地特点，区划图配对应地点的实拍或有来源的实物照片，画面注明具体地点、物件或取景方式。电影片尾的出处整组向上滚动。实景照片保留原色。修订从用户认可的具体版本起步。只看 HTML 时交有声入口；获准成片后，从同版前审导出并交齐约定产物。见[城市片修订与交接](references/routes/city-story.md#城市片修订与交接)。
+- 所有城市片沿用同一套前审目录。顶层 `index.html` 打开最新版，`v1/`、`v2/` 等保留各版，媒体放 `共享资源/`。日常修订只交本地有声 HTML。只有用户当次明确要求分享包时，才为指定版本生成一次离线 ZIP，放入 `分享包/`。`配套文件/` 下按「播放与试听」「字幕与文稿」「资料与核对」「技术文件」归类。换城市、换委托人或自编播放器时均适用。
 - 同一期 HTML 修订持续使用同一输出根目录，脚本分配 v1、v2…，各版通过目录链接读取前审根目录唯一的 `共享资源/`。同名素材换内容时保留各版对应文件。交付具体版本；抽帧和自查短片留在制作目录。自编播放器同样用 [publish-preview](references/tools/city-production.md#连续修订与成片)。
 - 片尾在最终声音与时间轴里一起编排，不是最后另拼一段声音。
 
