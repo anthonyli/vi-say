@@ -35,7 +35,7 @@ class Delivery(unittest.TestCase):
 
     def test_publishing_guide_example_passes_real_delivery_template(self):
         root = Path(__file__).resolve().parents[2]
-        guide = (root / 'references/stages/publishing-copy.md').read_text(encoding='utf-8')
+        guide = (root / 'references/common/publishing-copy.md').read_text(encoding='utf-8')
         sample = guide.split('```text\n', 1)[1].split('\n```', 1)[0]
         path = self.root / '发布文案.txt'
         path.write_text(sample, encoding='utf-8')

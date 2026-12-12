@@ -1,10 +1,10 @@
 # 角色与系列形象
 
-输入是使用者选择的角色母版；输出是跨本期视频与海报可识别的同一形象。角色是可替换的表现，内容流程见 [workflow.md](../workflow.md)。
+输入是使用者选择的角色母版；输出是跨本期视频与海报可识别的同一形象。角色是可替换的表现，内容流程见 [workflow.md](../common/workflow.md)。
 
 ## 随包示例
 
-默认角色为 `assets/production/dragon.png`：青绿色中国小龙、鹿角、细鳞片、长卷尾和少量金饰，无翅膀。生成提示与闭嘴素材记录在 `character.json`。默认采用柔和哑光材质和左上柔光，视频色板见 [colors.md](colors.md)，海报风格见 [poster.md](../stages/poster.md)。
+默认角色为 `assets/production/dragon.png`：青绿色中国小龙、鹿角、细鳞片、长卷尾和少量金饰，无翅膀。生成提示与闭嘴素材记录在 `character.json`。默认采用柔和哑光材质和左上柔光，视频色板见 [colors.md](colors.md)，海报风格见 [poster.md](../common/poster.md)。
 
 `dragon.png` 保留为原始身份参考；当前小龙系列说话镜头优先使用下面已保留的圆润口型素材与多嘴形组件，不回到原始开嘴图的尖嘴或整排白牙外观。
 

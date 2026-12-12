@@ -1,6 +1,6 @@
-# 项目归档
+# 归档清单与命令
 
-用户要求归档时使用 `production.py archive`。仅整理交付目录、生成分享包或查看已有档案时，不执行清理。先确认项目、版本和保留范围，等该项目的写入任务结束。
+按[项目归档](../common/archiving.md)确定保留范围，等该项目的写入任务结束。
 
 ## 盘点与选择
 
@@ -23,7 +23,7 @@ python scripts/production.py archive schema
 
 ## 同版 HTML 和视频如何取舍
 
-逐个版本核对。优先保留可离线播放的完整 HTML。清理前按归档后的目录结构，断开外网并脱离原工作目录，实测开头、跳播、片尾、声音与字幕，核对本版改动。验证通过后，可以省去该版单独导出的整片 MP4，在 `summary` 记录依据。没有同版 HTML、只有片段或未验证时，保留成片。HTML 播放依赖的 MP4 也必须保留。已用 `--approved-video` 绑定的成片仍按 `video` 保存原文件和确认凭据。
+按[版本保留规则](../common/archiving.md#选择保留版本)核验离线 HTML。省去独立成片时在 `summary` 记录验证依据。播放器依赖的 MP4 也登记为 `preview`。已用 `--approved-video` 绑定的成片仍按 `video` 保存原文件和确认凭据。
 
 在 `files` 中将入口和每个依赖都标为 `preview`。入口的目标名须为 `index.html`，依赖放在入口所在目录或其子目录中。保留后缀和播放器引用的相对路径。即使内容相同，工具也会保留每个指定的 `preview` 路径。旧 ZIP 逐项指定 `member`。以下为清单片段。
 
@@ -43,7 +43,7 @@ python scripts/production.py archive schema
 python scripts/production.py archive plan .cache/archive/demo.json --output .cache/archive/demo.plan.json
 ```
 
-先看计划中的目标、保留项、重复项、资源去向和丢弃范围。仅要求审阅计划时停在这里。清单有变就重新生成计划。确认范围与委托一致后执行下列命令，`run` 会在复制、重建包和校验后清理已盘点的源文件。
+先看计划中的目标、保留项、重复项、资源去向和丢弃范围。仅要求审阅计划时停在这里。清单有变就重新生成计划。确认范围与委托一致后执行下列命令，`run` 会在复制、按清单处理指定包并校验后清理已盘点的源文件。
 
 ```sh
 python scripts/production.py archive run .cache/archive/demo.plan.json

@@ -189,7 +189,12 @@ class Production(unittest.TestCase):
                 self.assertIn('name: vi-say',z.read('vi-say/SKILL.md').decode())
                 self.assertEqual(z.read('vi-say/LICENSE'),(Path(__file__).resolve().parents[2]/'LICENSE').read_bytes())
                 self.assertEqual(z.read('vi-say/NOTICE'),(Path(__file__).resolve().parents[2]/'NOTICE').read_bytes())
-                self.assertIn('vi-say/references/workflow.md',names)
+                self.assertIn('vi-say/references/common/workflow.md',names)
+                for section in ('routes', 'common'):
+                    guides = sorted((ROOT / 'references' / section).rglob('*.md'))
+                    self.assertTrue(guides, section)
+                    for guide in guides:
+                        self.assertIn('vi-say/' + guide.relative_to(ROOT).as_posix(), names)
                 self.assertIn('vi-say/references/extensions.md',names)
                 self.assertIn('vi-say/assets/remotion/cartoon-transitions.mjs',names)
                 self.assertFalse(any('/tests/' in n or '/.cache/' in n or '/node_modules/' in n or '/validation/' in n for n in names))

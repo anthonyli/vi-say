@@ -1,6 +1,6 @@
 # 扩展与替换能力
 
-共用流程见 [workflow.md](workflow.md)。本页列出当前实际存在的配置和代码入口；它们是明确的扩展位置，不是已实现的任意插件加载系统。
+共用流程见 [workflow.md](common/workflow.md)。本页列出当前实际存在的配置和代码入口；它们是明确的扩展位置，不是已实现的任意插件加载系统。
 
 ## 先判断修改层级
 
@@ -10,7 +10,7 @@
 | 其他主题的颜色、动作时长、转场组合 | `assets/production/style.json` 的 `palette/motion` | 效果尚未在注册表实现时 |
 | 单场转场／背景色／标题高亮 | 项目场景的 `transition`、comic 的 `tone/highlight` | 新效果或新布局时 |
 | 角色和嘴部素材 | `style.json.character`、透明素材 | 真实新姿态或更复杂口型时 |
-| 海报风格 | [海报节点](stages/poster.md)、参考图、`style.json.poster` | 选择代码排字且需新布局时 |
+| 海报风格 | [海报节点](common/poster.md)、参考图、`style.json.poster` | 选择代码排字且需新布局时 |
 | 语言、参考声音 | 制作项目的私有声音配置、`local_voice.py --language` | 新增推理后端时；语言效果仍须实际短测 |
 | 统一片尾 | `assets/production/outro.json` | 新图标或新的互动布局时 |
 | 发布口吻 | 当期作者素材与发布请求 | 通常无需改代码 |

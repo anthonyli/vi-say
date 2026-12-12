@@ -47,16 +47,21 @@ Codex 的项目级技能也可放在制作项目的 `.agents/skills/vi-say/`。�
 
 只需提供已有信息；没有特别要求的风格沿用随包默认，不必先手工填写所有配置。想先看方向再继续时，可以明确加一句：**“先只做海报和内容提纲，等我确认后再制作视频。”**
 
-### 3. 按场景提需求
+### 3. 按视频类型提需求
 
-| 想做什么 | 可直接使用的提示词（替换方括号内容） |
+| 视频类型 | 可直接使用的提示词（替换方括号内容） |
 |---|---|
-| GitHub 项目分享 | 使用 $vi-say 介绍这个项目：[仓库地址]。面向开发者，讲清解决的问题、主要特点和基本用法。 |
-| 官网／产品分享 | 使用 $vi-say 把这个产品官网做成介绍视频：[官网地址]。围绕一个实际使用场景，展示真实界面与效果。 |
-| 文章／链接解读 | 使用 $vi-say 解读这篇文章：[文章地址]。提炼三个关键观点，保留必要条件和来源，用图解辅助说明。 |
-| 已录视频剪辑 | 使用 $vi-say 剪辑这个录屏：[本地视频路径]。保留原声和完整操作画面，删掉重复与多余停顿，加章节和重点提示。 |
-| 知识科普 | 使用 $vi-say 解释 [知识主题]，面向初学者，用例子、流程图和状态变化讲清原理。 |
-| 实战复盘 | 使用 $vi-say 整理这次实践：[目标和素材路径]。先展示修改前后，再讲关键过程与最终结果。 |
+| [录屏精剪与素材配音](references/routes/recorded.md) | 使用 $vi-say 剪辑 [本地视频路径]。保留原声和连续操作，删掉口头禅，加重点提示。 |
+| [城市人文片](references/routes/city-story.md) | 使用 $vi-say 讲讲 [城市]，从 [街区] 说起，串起当地历史和今天的生活。 |
+| [GitHub 项目介绍](references/routes/github.md) | 使用 $vi-say 介绍 [仓库地址]，面向开发者，结合真实界面讲清解决的问题、用法和适用人群。 |
+| [产品演示与教程](references/routes/product.md) | 使用 $vi-say 演示怎样用 [产品官网] 完成 [任务]，展示入口、实际操作和结果。 |
+| [官网与品牌宣传片](references/routes/promotional.md) | 使用 $vi-say 为 [品牌] 做一条 30 秒的主页循环短片，无口播，静音也要看得懂。 |
+| [播客与访谈精华](references/routes/podcast.md) | 使用 $vi-say 把 [访谈链接] 做成精华解说，用新旁白串起原画片段，注明出处。 |
+| [文章与报告解读](references/routes/article.md) | 使用 $vi-say 解读 [文章地址]，提炼三个关键观点，保留必要条件和来源。 |
+| [知识科普与原理动画](references/routes/knowledge.md) | 使用 $vi-say 向初学者解释 [知识主题]，用例子、流程图和状态变化讲清原理。 |
+| [实战案例与复盘](references/routes/case-study.md) | 使用 $vi-say 整理 [目标和素材路径]，先展示修改前后，再讲关键决策和最终结果。 |
+
+按交付目标选类型。介绍 GitHub 项目可以穿插产品演示，保留原声剪同一项目的录屏则从录屏精剪开始。只做字幕、海报或其他单项，可直达[公共能力](SKILL.md#公共能力)。
 
 ### 4. 准备所需能力并逐步调整
 
@@ -68,30 +73,15 @@ Agent 按任务检查运行条件。剪辑和渲染需要 Python、Node/npm、FF
 
 默认最终海报需要 Agent 环境中可用的图像生成工具；脚本封面是可选排版草稿。链接取材依赖 Agent 可用的浏览器或连接器，本地素材应提供它能访问的路径。
 
-看到海报或样片后，可以直接继续说“标题换成这个角度”“保留海报，只调整口播”“把这一段改成流程图”或“新增一种转场，先看连续样片”。单期要求写在对话与任务记录里；要修改长期默认风格，按 [流程节点](references/workflow.md) 找到对应 Markdown，新增行为按 [扩展说明](references/extensions.md) 接入。
-
-## 制作场景
-
-| 场景 | 输入 | 内容组织 |
-|---|---|---|
-| GitHub／开源项目分享 | 仓库地址、README、文档、演示素材 | 解决什么问题、主要特点、用法与适用人群 |
-| 官网／产品分享 | 官网、功能页面、截图、录屏 | 使用场景、功能亮点、操作与效果 |
-| 文章／其他链接分享 | 文章、教程、报告、文档地址 | 提炼重点、解释结论、整理步骤 |
-| 已录视频剪辑 | 真人口播、操作录屏、原始片段 | 选段、去重复和多余停顿、重排、重点提示 |
-| 知识科普／原理解说 | 主题、提纲、可靠参考资料 | 概念、流程、关系、比较与案例 |
-| 实战案例／过程复盘 | 目标、过程记录、修改前后素材 | 问题、过程、变化和结果 |
-
-这些是内容入口，可以组合；GitHub 分享也可以包含真实操作和原理图解。资料读取、事实核实和脚本组织由 Agent 使用当前可用工具完成，仓库没有统一的链接抓取服务。
+看到海报或样片后，可以直接继续说“标题换成这个角度”“保留海报，只调整口播”“把这一段改成流程图”或“新增一种转场，先看连续样片”。单期要求写在对话与任务记录里；要修改长期默认风格，按 [流程节点](references/common/workflow.md) 找到对应 Markdown，新增行为按 [扩展说明](references/extensions.md) 接入。
 
 ## 共用制作流程
 
 **理解素材 → 脚本与分镜 → 原声剪辑／配音 → 时间轴与画面 → HTML 前审 → 确认后渲染与制作发布材料。**
 
-新制完整视频默认在浏览器里预览画面、字幕和口播。确认当前预览后再渲染 MP4，并制作本期所需的海报、发布文案和发布包。需要直接出片时，可以说「这期跳过 HTML」，或通过 `html_review` 设置长期偏好。 [HTML 前审设置](references/workflow.md#html-前审)
+新制完整视频默认在浏览器里预览画面、字幕和口播。确认当前预览后再渲染 MP4，并制作本期所需的海报和发布文案。只有明确要求 ZIP 时才打包。需要直接出片时，可以说「这期跳过 HTML」，或通过 `html_review` 设置长期偏好。 [HTML 前审设置](references/common/workflow.md#html-前审)
 
-长播客和访谈也可以做成精华解说。让原访谈画面静音铺满画幅，由新旁白串起观点，并在讲到重点时弹出气泡和标签。 [播客精华路线](references/tools/podcast-highlights.md)
-
-详细执行标准集中在 [共用流程](references/workflow.md)。各场景复用以下阶段，按任务保留原声或生成配音、选择图解与演示方式：
+按任务选用[公共流程](references/common/workflow.md)中的环节。无口播短片按画面或音乐定节奏。[归档](references/common/archiving.md)时优先保留经验证能离线播放的同版 HTML 及依赖，没有完整同版 HTML 就保留视频。
 
 | 阶段 | 应得到什么 |
 |---|---|
@@ -103,10 +93,10 @@ Agent 按任务检查运行条件。剪辑和渲染需要 Python、Node/npm、FF
 | HTML 前审 | 使用本期正式声音和时间轴核对画面、字幕和动作 |
 | 交付 | 成片、音轨、所需字幕、三比例海报、发布文案及实际检查记录 |
 
-跳过 HTML 时可先展示代表海报。明确要求海报先行或单独制作海报时，按当次范围执行。每个所需比例默认只生成一次，交付前核对成片并复用合适的已有海报。修改指定比例时沿用固定字形和材质参考。 [海报规范](references/stages/poster.md)
+跳过 HTML 时可先展示代表海报。明确要求海报先行或单独制作海报时，按当次范围执行。每个所需比例默认只生成一次，交付前核对成片并复用合适的已有海报。修改指定比例时沿用固定字形和材质参考。 [海报规范](references/common/poster.md)
 
 
-新合成声音先用完整语句覆盖全部术语做短测，再核对最终整轨的发音、连贯性与声线一致。正式有声小龙输出会校验听审记录与文件哈希；未听审只能显式生成带标识的候选，详见[声音节点](references/stages/voice.md)与[制作门禁](references/tools/production.md#底层有声小龙门禁)。
+新合成声音先用完整语句覆盖全部术语做短测，再核对最终整轨的发音、连贯性与声线一致。正式有声小龙输出会校验听审记录与文件哈希；未听审只能显式生成带标识的候选，详见[声音节点](references/common/voice.md)与[制作门禁](references/tools/production.md#底层有声小龙门禁)。
 
 
 ## 各场景共用的能力
@@ -136,7 +126,7 @@ Agent 按任务检查运行条件。剪辑和渲染需要 Python、Node/npm、FF
 python scripts/production.py init work/demo --title '让好想法动起来' --subtitle '有角色、有节奏、有色彩'
 ```
 
-采用 HTML 前审时，确认当前预览后再按 [海报规范](references/stages/poster.md) 制作海报。需要快速代码排版草稿时，也可独立调用：
+采用 HTML 前审时，确认当前预览后再按 [海报规范](references/common/poster.md) 制作海报。需要快速代码排版草稿时，也可独立调用：
 
 ```sh
 python scripts/production.py covers work/demo/project.json --output-dir outputs/demo-covers
@@ -165,9 +155,9 @@ SKILL.md                    任务分流、交付原则、版本与许可
 LICENSE                     Apache-2.0 许可证全文
 NOTICE                      Anthony Li 版权与署名声明
 README_EN.md                英文安装、使用与扩展说明
-references/workflow.md      共用制作流程与各场景的差异
+references/routes/          每种视频的取材、表达与专项检查
+references/common/          公共流程、制作环节、交付与归档
 references/extensions.md    配置修改、新动画与新场景的扩展位置
-references/stages/          各流程节点的写法、风格与检查要求
 references/tools/           配音、剪辑、渲染和修复工具的接口
 references/styles/          可替换的角色和视频色板
 references/runtime/         CPU 环境的固定依赖与模型来源记录
@@ -204,7 +194,7 @@ python -m unittest discover -s scripts/tests -p 'test_*.py'
 | 修改对象 | 入口 |
 |---|---|
 | 视频色系 | [colors.md](references/styles/colors.md)、`style.json.palette` |
-| 海报风格 | [poster.md](references/stages/poster.md)、`style.json.poster` 和参考图 |
+| 海报风格 | [poster.md](references/common/poster.md)、`style.json.poster` 和参考图 |
 | 音色与语言 | [local-tts.md](references/tools/local-tts.md)、制作项目的私有声音配置 |
 | 角色与口型 | `style.json.character`、角色素材、`src/cartoon.jsx` |
 | 漫画主题动效、时长与转场池 | `assets/remotion/effects/comic-motion.mjs` |
@@ -212,10 +202,12 @@ python -m unittest discover -s scripts/tests -p 'test_*.py'
 | 新增／替换转场 | `cartoon-transitions.mjs`，统一由 `cartoon-motion.mjs` 调用 |
 | 新图解或场景 | 对应 JSX／Python／SVG 实现及其输入校验，见扩展说明 |
 | 互动片尾 | `assets/production/outro.json`，每期重新绑定实际口播词时间 |
-| 发布文案 | [写作依据与发布稿格式](references/stages/publishing-copy.md) |
+| 发布文案 | [写作依据与发布稿格式](references/common/publishing-copy.md) |
 | 项目归档 | [保留范围、执行与恢复](references/tools/archiving.md) |
 
-各阶段的默认偏好在对应文档维护。想换自己的选题角度看 [内容](references/stages/content.md)，换口播写法看 [脚本](references/stages/script.md)，换叙事与镜头组织看 [分镜](references/stages/storyboard.md)，换语言和音色看 [声音](references/stages/voice.md)，换流程图与画面表现看 [图解](references/stages/visuals.md)，改动画看 [动画](references/stages/animation.md)，改收尾看 [片尾](references/stages/outro.md)。完整的十一节点索引见 [workflow.md](references/workflow.md)。
+新增视频类型时，在 `references/routes/` 添加专属做法，从 [SKILL.md](SKILL.md) 直接链接。跨类型复用的规则统一改 `references/common/`，命令与参数写在 `references/tools/`。
+
+想换自己的选题角度看 [内容](references/common/content.md)，换口播写法看 [脚本](references/common/script.md)，换叙事与镜头组织看 [分镜](references/common/storyboard.md)，换语言和音色看 [声音](references/common/voice.md)，换流程图与画面表现看 [图解](references/common/visuals.md)，改动画看 [动画](references/common/animation.md)，改收尾看 [片尾](references/common/outro.md)。完整的十一节点索引见 [workflow.md](references/common/workflow.md)。
 
 单期偏好保存在本期任务记录；要改变所有后续默认行为时再修改公共节点文档。描述偏好只需改文档，超出现有参数的效果还要修改对应配置或代码，接入规则见扩展说明。
 

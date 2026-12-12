@@ -53,18 +53,21 @@ and prepare the posters and publishing copy.
 
 Provide the information you already have. The bundled style supplies defaults, so you do not need to fill in every configuration field manually. To review the direction before production, add: **"Only create the poster and outline first. Wait for my confirmation before making the video."**
 
-### 3. Choose a scenario
+### 3. Choose a video type
 
-| Scenario | Example request |
+| Video type | Example request |
 |---|---|
-| GitHub / open-source project | Use $vi-say to introduce [repository URL] to developers. Explain the problem it solves, key features, basic usage, and who it is for. |
-| Website / product | Use $vi-say to introduce [product website] through one practical use case, showing the real interface and results. |
-| Article / link | Use $vi-say to explain [article URL]. Extract three key ideas, preserve conditions and sources, and use diagrams where useful. |
-| Recorded-video editing | Use $vi-say to edit [recording path]. Preserve the original audio and full screen content, remove repetition and excess pauses, and add chapters and highlights. |
-| Knowledge explainer | Use $vi-say to explain [topic] to beginners through examples, flowcharts, and state changes. |
-| Practical case study | Use $vi-say to explain this project: [goal and material paths]. Show before and after, then the key steps and final result. |
+| [Recorded video](references/routes/recorded.md) | Use $vi-say to edit [recording path]. Keep the original voice and continuous screen actions. Remove filler words and highlight key steps. |
+| [City story](references/routes/city-story.md) | Use $vi-say to tell the story of [city] through [neighborhood], connecting its history to everyday life. |
+| [GitHub project](references/routes/github.md) | Use $vi-say to introduce [repository URL] to developers. Show the real interface and explain who benefits. |
+| [Product demonstration](references/routes/product.md) | Use $vi-say to show how to complete [task] in [product], including the entry point and result. |
+| [Promotional video](references/routes/promotional.md) | Use $vi-say to create a 30-second homepage loop for [brand] with no narration. Make the message clear with sound off. |
+| [Podcast highlights](references/routes/podcast.md) | Use $vi-say to summarize [interview]. Narrate the highlights over muted excerpts and credit the original program. |
+| [Article or report](references/routes/article.md) | Use $vi-say to explain [article URL]. Preserve the evidence, conditions, and sources behind each conclusion. |
+| [Knowledge explainer](references/routes/knowledge.md) | Use $vi-say to explain [topic] to beginners through examples, diagrams, and state changes. |
+| [Case study](references/routes/case-study.md) | Use $vi-say to explain [project]. Use [source files] to show what changed and the key decisions behind the result. |
 
-These scenarios can be combined. A GitHub introduction can include a real demonstration and an explanation of the underlying mechanism. Research and source collection use the agent's available browser or connectors; the repository does not provide a universal link-scraping service.
+Choose the video type by the intended outcome. A GitHub introduction can include a demo. To edit a recording of the same project while preserving its audio, start with recorded video. For a single change, go straight to the [shared tasks](SKILL.md#公共能力).
 
 ### 4. Prepare capabilities and iterate
 
@@ -76,15 +79,15 @@ Keep authorized voice profiles in separate directories such as `private/voice/fe
 
 Final posters normally use the image-generation tool available to your agent. Script-generated covers are optional layout drafts. Source links require browser or connector access, and local files must be accessible to the agent.
 
-After reviewing a poster or preview, you can ask for a different headline, revised narration, a flowchart, or a new transition. Keep episode-specific requests in the task conversation. For lasting defaults, edit the relevant [workflow stage](references/workflow.md); for new behavior, follow the [extension guide](references/extensions.md).
+After reviewing a poster or preview, you can ask for a different headline, revised narration, a flowchart, or a new transition. Keep episode-specific requests in the task conversation. For lasting defaults, edit the relevant [workflow stage](references/common/workflow.md); for new behavior, follow the [extension guide](references/extensions.md).
 
 ## Shared production workflow
 
 **Understand the material → write the script and storyboard → edit or generate the audio → build the timeline and visuals → review the HTML preview → render and prepare publishing materials after approval.**
 
-New full-length videos default to a browser preview with the video, narration, and captions in sync. After the user approves that version, render the full MP4 and prepare any posters, publishing copy, and release packages in scope. To render directly, ask to skip HTML for the episode or set a lasting preference with `html_review`. [HTML review settings](references/workflow.md#html-前审)
+New full-length videos default to a browser preview with the video, narration, and captions in sync. After the user approves that version, render the full MP4 and prepare the requested posters and publishing copy. Create a ZIP only on explicit request. To render directly, ask to skip HTML for the episode or set a lasting preference with `html_review`. [HTML review settings](references/common/workflow.md#html-前审)
 
-Turn long podcasts or interviews into short explainers with full-frame muted footage, new narration, and timed callouts. [Podcast highlights workflow](references/tools/podcast-highlights.md)
+Use the relevant parts of the [shared workflow](references/common/workflow.md). For videos without narration, time shots to the visuals or music. When [archiving](references/common/archiving.md), keep the video unless the same version has a complete, verified offline HTML preview.
 
 | Stage | Expected result |
 |---|---|
@@ -95,9 +98,9 @@ Turn long podcasts or interviews into short explainers with full-frame muted foo
 | HTML review | Verify layouts, motion, transitions, and audio against the episode timeline |
 | Delivery | Video, audio, required captions, posters in three aspect ratios, publishing copy, and actual review records |
 
-When HTML review is skipped, a representative poster can help establish the direction early. Explicit requests for a poster first or a standalone poster set their own order. Generate each required ratio once by default, reuse suitable existing posters, and check them against the video before delivery. For targeted revisions, keep the established typography and material references. [Poster guidelines](references/stages/poster.md)
+When HTML review is skipped, a representative poster can help establish the direction early. Explicit requests for a poster first or a standalone poster set their own order. Generate each required ratio once by default, reuse suitable existing posters, and check them against the video before delivery. For targeted revisions, keep the established typography and material references. [Poster guidelines](references/common/poster.md)
 
-Generated narration uses complete-sentence samples covering every term, then full-track listening for pronunciation, fluency, and voice consistency. Formal audible cartoon output validates that record against the current files; unreviewed audio requires an explicitly named candidate with machine-readable review status. Production and review labels appear in the picture only when explicitly requested with `--show-review-badge`. See the [voice workflow](references/stages/voice.md) and [render gate](references/tools/production.md#底层有声小龙门禁).
+Generated narration uses complete-sentence samples covering every term, then full-track listening for pronunciation, fluency, and voice consistency. Formal audible cartoon output validates that record against the current files; unreviewed audio requires an explicitly named candidate with machine-readable review status. Production and review labels appear in the picture only when explicitly requested with `--show-review-badge`. See the [voice workflow](references/common/voice.md) and [render gate](references/tools/production.md#底层有声小龙门禁).
 
 ## Shared capabilities
 
@@ -124,7 +127,7 @@ For everyday use, give the agent a task using the examples above. Run these comm
 python scripts/production.py init work/demo --title 'Make ideas move' --subtitle 'Characters, rhythm, and color'
 ```
 
-When using HTML review, wait for approval before creating posters. Follow the [poster guidelines](references/stages/poster.md). For an optional code-composed cover draft:
+When using HTML review, wait for approval before creating posters. Follow the [poster guidelines](references/common/poster.md). For an optional code-composed cover draft:
 
 ```sh
 python scripts/production.py covers work/demo/project.json --output-dir outputs/demo-covers
@@ -152,9 +155,9 @@ Remotion dependencies are cached in `.cache/remotion/` by lockfile, architecture
 SKILL.md                    Task routing, delivery principles, version, and license
 LICENSE                     Full Apache-2.0 license text
 NOTICE                      Anthony Li copyright and attribution notice
-references/workflow.md      Shared workflow and scenario routing
+references/routes/          One guide per video type
+references/common/          Shared workflow, production tasks, delivery, and archiving
 references/extensions.md    Configuration, animation, and scene extension points
-references/stages/          Individual workflow stages and review requirements
 references/tools/           Speech, editing, rendering, and repair interfaces
 references/styles/          Replaceable character and color guidance
 references/runtime/         CPU dependency versions and model provenance
@@ -189,7 +192,7 @@ python -m unittest discover -s scripts/tests -p 'test_*.py'
 | What to change | Where to start |
 |---|---|
 | Colors | [Color guidance](references/styles/colors.md), `style.json.palette` |
-| Poster style | [Poster stage](references/stages/poster.md), `style.json.poster`, and reference images |
+| Poster style | [Poster stage](references/common/poster.md), `style.json.poster`, and reference images |
 | Voice and language | [Local speech](references/tools/local-tts.md) and the production project's private voice configuration |
 | Character and mouth movement | [Character guidance](references/styles/character.md), character artwork, `src/cartoon.jsx` |
 | Comic-theme motion and transition pool | `assets/remotion/effects/comic-motion.mjs` |
@@ -197,10 +200,10 @@ python -m unittest discover -s scripts/tests -p 'test_*.py'
 | New or replacement transitions | `cartoon-transitions.mjs`, called through `cartoon-motion.mjs` |
 | New diagrams or scenes | The relevant JSX/Python/SVG implementation and input validation; see [extensions](references/extensions.md) |
 | Outro | `assets/production/outro.json`, retimed to the actual narration in each episode |
-| Publishing copy | [Writing from evidence and formatting the post](references/stages/publishing-copy.md) |
+| Publishing copy | [Writing from evidence and formatting the post](references/common/publishing-copy.md) |
 | Project archiving | [File selection, verification, and recovery](references/tools/archiving.md) |
 
-The [workflow](references/workflow.md) links to the guidance for each stage. Edit the relevant stage to change reusable guidance. New behavior outside existing parameters also requires implementation and validation; the extension guide describes where it belongs. Keep one-off choices in the current production task.
+Keep type-specific guidance in `references/routes/`. Link each new type from [SKILL.md](SKILL.md). Change shared steps in `references/common/` and document command options in `references/tools/`. Follow the [extension guide](references/extensions.md) to implement and test new behavior. Keep individual project choices in the production project.
 
 ## Current scope
 

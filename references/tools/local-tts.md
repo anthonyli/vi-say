@@ -1,6 +1,6 @@
 # 本地配音后端
 
-语言、音色与听感偏好由 [声音节点](../stages/voice.md) 维护。本页只说明配置、环境和合成接口；字幕接入见 [captions.md](../stages/captions.md)。工具不下载模型、不调用云端语音服务，也不自动切换音色。
+语言、音色与听感偏好由 [声音节点](../common/voice.md) 维护。本页只说明配置、环境和合成接口；字幕接入见 [captions.md](../common/captions.md)。工具不下载模型、不调用云端语音服务，也不自动切换音色。
 
 ## 选择后端
 
@@ -46,7 +46,7 @@ VOICE_CONFIG="$(.venv/bin/python "$SKILL_DIR/scripts/select_voice.py" --voice-ro
 .venv/bin/python "$SKILL_DIR/scripts/local_voice.py" --config "$VOICE_CONFIG" --text work/episode/spoken.txt --output work/episode/narration.wav
 ```
 
-`--voice male` 或 `--voice female` 可明确指定；其他音色使用自己的目录名。随机池只包含当前制作项目中已配置且已有授权的音色。正文、补录和片尾复用同一个选择文件；已有文件不会重新抽取，音色配置、参考音频或转写改变时会拒绝复用。新一期使用新的选择文件。选择文件只固定参考配置，不锁定每次生成的实际音色，也不代表合成或听审通过。跨调用补录/择段时按 [声音节点](../stages/voice.md) 核对最终声线连续性。
+`--voice male` 或 `--voice female` 可明确指定；其他音色使用自己的目录名。随机池只包含当前制作项目中已配置且已有授权的音色。正文、补录和片尾复用同一个选择文件；已有文件不会重新抽取，音色配置、参考音频或转写改变时会拒绝复用。新一期使用新的选择文件。选择文件只固定参考配置，不锁定每次生成的实际音色，也不代表合成或听审通过。跨调用补录/择段时按 [声音节点](../common/voice.md) 核对最终声线连续性。
 
 不指定 `--config` 时优先校验并读取 `private/voice/fixed-voice.json` 所绑定的配置；没有固定记录时兼容读取 `private/voice/voice-preferences.json`。多音色项目也可将后者设为某个音色配置的项目内软链接；软链接漂移不会覆盖已固定的项目选择。显式 `--config` 用于用户有意选择其他已授权配置。
 

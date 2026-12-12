@@ -159,7 +159,7 @@ python scripts/city_captions.py aligned.json --audio final.wav --output subtitle
 | `index.html` | 打开最新版。需要指定版本时，打开 `v1/index.html`、`v2/index.html` 等固定入口。 |
 | `共享资源/` | 本期各版共用照片、旁白和地图镜头。各版的 `media` 使用相对链接，同名文件内容变化时仍保留旧版对应的素材。整期迁移时一起移动前审根目录。 |
 | `配套文件/` | 按实际产物建立「播放与试听」「字幕与文稿」「资料与核对」「技术文件」四类入口，均指向最新版。 |
-| `分享包/` | 仅在用户当次指定要分享包时使用。为指定版本单独运行 `production.py city-share 本期/前审/vN --output 本期/前审/分享包/城市名-vN-离线播放.zip` 按该版清单和哈希写入实际文件并展开共享链接；按[城市片修订与交接](../routes/city-story.md#城市片修订与交接)独立解压实播。 |
+| `分享包/` | 仅在用户当次明确要求 ZIP 分享包时使用。为指定版本单独运行 `production.py city-share 本期/前审/vN --output 本期/前审/分享包/城市名-vN-离线播放.zip` 按该版清单和哈希写入实际文件并展开共享链接；按[城市片修订与交接](../routes/city-story.md#城市片修订与交接)独立解压实播。 |
 
 标准城市播放器运行 `city-review` 时自动分类。自编城市 HTML 使用 `python scripts/production.py publish-preview 已完成的预览目录 --city --output-dir 本期/前审`。给最新版补入口播稿或来源说明后，运行 `python scripts/production.py organize-city-preview 本期/前审` 刷新分类入口，沿用原版本号。已有编号版本若各自保存一份媒体，可运行 `python scripts/production.py share-preview-media 本期/前审`，工具逐文件核对大小和哈希后再换成共享链接。
 

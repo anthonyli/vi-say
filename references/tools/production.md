@@ -1,8 +1,8 @@
 # 默认小龙制作命令与项目格式
 
-跨场景的固定阶段见 [workflow.md](../workflow.md)，配置和新动画入口见 [extensions.md](../extensions.md)。本页维护默认小龙路线的实际命令与输入格式。
+跨场景的固定阶段见 [workflow.md](../common/workflow.md)，配置和新动画入口见 [extensions.md](../extensions.md)。本页维护默认小龙路线的实际命令与输入格式。
 
-建项目后先确定 [HTML 前审设置](../workflow.md#html-前审)。默认先准备脚本、声音与画面，使用 `review` 送审。用户确认当前预览后再渲染完整 MP4，并按 [海报](../stages/poster.md)与[发布文案](../stages/publishing-copy.md)要求完成配套产物。
+建项目后先确定 [HTML 前审设置](../common/workflow.md#html-前审)。默认先准备脚本、声音与画面，使用 `review` 送审。用户确认当前预览后再渲染完整 MP4，并按 [海报](../common/poster.md)与[发布文案](../common/publishing-copy.md)要求完成配套产物。
 
 示例以技能根目录为起点。安装目录与制作项目分开时，在项目根目录运行，用技能内脚本的绝对路径替换示例里的脚本路径。运行脚本需要 Python/Pillow、Node/npm；若现有 Python 缺少依赖，可用 `uv run --with pillow --with numpy python scripts/production.py ...`。uv 会缓存环境，不给每个项目重新安装。不要修改用户系统 Python。
 
@@ -16,7 +16,7 @@
 
 `--template effects` 可初始化完整的无声模块示例，`--template business` 提供产品演示动效样例；默认 `--template story` 建立常规分镜。已实现模块、字段与示例命令见 [动画模块接口](animation-modules.md)。新增题材只替换项目文案、对象、词表和实际触发时间，复用组件。
 
-`project.json` 的 `title/subtitle/series` 用于脚本封面草稿；`narration/lexicon/font` 路径相对该文件。`font` 可省略，使用 `VIDEO_FONT_BOLD` 或探测到的中文字体。脚本三种比例各自排版，标题放不下会报错；最终海报按 [poster.md](../stages/poster.md) 使用图像生成工具独立制作。默认视频是横版，海报横竖版不意味着支持竖版视频。
+`project.json` 的 `title/subtitle/series` 用于脚本封面草稿；`narration/lexicon/font` 路径相对该文件。`font` 可省略，使用 `VIDEO_FONT_BOLD` 或探测到的中文字体。脚本三种比例各自排版，标题放不下会报错；最终海报按 [poster.md](../common/poster.md) 使用图像生成工具独立制作。默认视频是横版，海报横竖版不意味着支持竖版视频。
 
 `python scripts/production.py catalog --json` 从代码和配置读取可用效果及字段，同时验证随包示例；预设和模板按目录发现。`.skill` 打包前也执行此验证，缺少示例或非法时序会阻止打包。
 
@@ -92,7 +92,7 @@ comic 主题下各场景的固定版式、可选字段（`tone/highlight/sourceL
 - `cta`：2–3 个互动提示；`items[].at` 对应实际口播词起点，画面只做示意。
 - `stage`：通过 `effects` 自由组合已实现模块，用于连接、汇聚分发、路径传递等操作解释；接口见 [动画模块](animation-modules.md)。
 
-`items[].at` 是场内秒数，推荐写 `cue` 词由编译换算。每次动作使用配置中的固定时长；相邻动作不得挤掉前一动作，片尾要留完成和停留时间。只改时间锚点，不把整段按比例缩放。原始录屏声音与画面剪辑要同步；需要全屏操作证据时继续用 [录屏路线](recorded-video.md)，不要挤进不适合的小窗。
+`items[].at` 是场内秒数，推荐写 `cue` 词由编译换算。每次动作使用配置中的固定时长；相邻动作不得挤掉前一动作，片尾要留完成和停留时间。只改时间锚点，不把整段按比例缩放。原始录屏声音与画面剪辑要同步；需要全屏操作证据时继续用 [录屏路线](../routes/recorded.md)，不要挤进不适合的小窗。
 
 ```sh
 python scripts/production.py render PROJECT/project.json --output-dir OUTPUT/study --preview --stills
@@ -109,13 +109,13 @@ python scripts/production.py render PROJECT/project.json --output-dir OUTPUT/fin
 
 无声预览里的字幕只是草稿，所以无声预览只对关键词、片尾口播和主题给出警告；海报进视频始终会被拦截。带正式 WAV 的 HTML 前审和最终渲染，会拦截未获豁免的检查错误。确实需要例外时，在 `project.json` 写 `"preflight": {"allow": {"audio_gaps": "用户原话……"}}`，原因会记进 `preflight.json`。这一步只做机械检查，不代表画面审美或听感已经通过。
 
-字幕时间用 `align_captions.py --cues` 从最终 WAV 的 ASR 结果生成，输出文件路径直接填进 `project.json` 的 `captions`，同时供 `cue` 词定时；用法见 [字幕节点](../stages/captions.md#取得可靠时间)。
+字幕时间用 `align_captions.py --cues` 从最终 WAV 的 ASR 结果生成，输出文件路径直接填进 `project.json` 的 `captions`，同时供 `cue` 词定时；用法见 [字幕节点](../common/captions.md#取得可靠时间)。
 
 ## 浏览器前审
 
-按[本期设置](../workflow.md#html-前审)决定是否执行前审。同一期始终传相同的预览根目录，脚本按 v1、v2… 保存每个送审版本；发送打印出的具体版本链接。第一条使用项目当前画面时间轴和静音轨，第二条使用正式旁白 WAV 和根据它对齐的场景、字幕、口型。全轨听审记录在正式渲染时验证，HTML 可作为直接听审的播放入口。
+按[本期设置](../common/workflow.md#html-前审)决定是否执行前审。同一期始终传相同的预览根目录，脚本按 v1、v2… 保存每个送审版本；发送打印出的具体版本链接。第一条使用项目当前画面时间轴和静音轨，第二条使用正式旁白 WAV 和根据它对齐的场景、字幕、口型。全轨听审记录在正式渲染时验证，HTML 可作为直接听审的播放入口。
 
-送审一律用 `review`：它生成同样的 HTML，并在 `self-check/` 里输出 `scenes.jpg`（每个场景内容最满的一帧）、`transitions.jpg`（每个转场的中间帧）和 `report.json`（画面长时间无变化、字幕闪过或读速过快）。先打开两张总览图逐格检查遮挡、空洞、拥挤、文字可读性和转场是否露黑，处理完报告里的每一项，再把 HTML 交给用户；`preview-html` 只在不需要自查的局部核对时使用。
+默认小龙项目送审用 `review`：它生成同样的 HTML，并在 `self-check/` 里输出 `scenes.jpg`（每个场景内容最满的一帧）、`transitions.jpg`（每个转场的中间帧）和 `report.json`（画面长时间无变化、字幕闪过或读速过快）。先打开两张总览图逐格检查遮挡、空洞、拥挤、文字可读性和转场是否露黑，处理完报告里的每一项，再把 HTML 交给用户；`preview-html` 只在不需要自查的局部核对时使用。
 
 ```sh
 python scripts/production.py review PROJECT/project.json --output-dir PROJECT/review
@@ -132,6 +132,8 @@ node assets/remotion/preview-server.mjs PROJECT/review/v2 8765
 固定使用深色单栏页面。画面按原比例居中，暂停时中央显示播放按钮。画面下方依次为播放、时间、进度、静音、音量和全屏控件，窄屏自动换行。再往下是默认展开的「字幕导航」，每行显示时间和当句字幕，播放时高亮当前句。点字幕会跳到该条实际出现的第一帧，区间内没有可显示帧的字幕会标明原因。音量调到 0 后，点「打开声音」恢复上一次非零音量。浏览器缺少 Canvas Draw Element 或 WebGL 2 时，页面提示缺少哪项能力，并用可见叠化代替 shader 转场。Chrome 具备这两项能力时播放真实 shader。
 
 播放结束时停在末帧，点击「重播」从头开始。自编 Remotion 录屏通过 `buildHtmlPreview(doc, assets, target, runtime, {compositionEntry})` 打包。`compositionEntry` 模块默认导出函数，接收 `{props, recorded}`，返回本期的 `component`、`inputProps`、`meta`（宽、高、帧率和帧数）及逐句 `captions`。可参照 `assets/remotion/src/preview-content.jsx`。所有入口都由公共播放器挂载画面，统一提供样式、控件和字幕导航。
+
+播放器模板为 `assets/remotion/review-player.html`，控件与字幕导航由 `assets/remotion/src/preview.jsx` 提供。`publish-preview` 默认核对模板和配套脚本。仅在明确需要独立页面布局时使用 `--custom-layout`，专用城市预览沿用 `--city`。
 
 漫画录屏项目可用 `node assets/remotion/render-recorded.mjs TIMELINE.json PREVIEW_DIRECTORY --html-preview`，预览调用录屏路线的同一画面组件、视频与声轨。
 
@@ -170,8 +172,8 @@ node assets/remotion/render.mjs PROJECT/timeline.json OUTPUT/episode-未听审�
 - `transition` 是场景字段，选择已注册效果；comic 主题的转场池与动作时长在 `comic-motion.mjs`，其他主题取 `style.json.motion`，`characterSide` 也只对其他主题生效。扩展见 [extensions.md](../extensions.md)。
 - 正式 compile 从最终 WAV 生成 `speechMotion`，绑定 fps、时长与声音 SHA，拷贝配准的闭嘴素材；换声音需要重算。角色参数与素材替换规范统一在 [character.md](../styles/character.md)。
 - `modules.character.mode=rounded` 同时拷贝无嘴线底板并调用圆润嘴形组件；可用 `mouth_cues` 接入绑定音轨哈希的完整嘴形时间。没有近似音素时间时使用音量开口，无声预览保持闭嘴。普通字幕文件通过项目 `captions` 接入，关键词与显示风格由 `modules.captions` 控制。
-- 配色在 [colors.md](../styles/colors.md)，海报与脚本草稿在 [poster.md](../stages/poster.md)，默认输出的 `covers/` 仍为可选草稿。
-- 初始项目自动带片尾稿与示例时间。正式片尾文案、词时间、`outroId` 与省略条件统一在 [outro.md](../stages/outro.md)。
+- 配色在 [colors.md](../styles/colors.md)，海报与脚本草稿在 [poster.md](../common/poster.md)，默认输出的 `covers/` 仍为可选草稿。
+- 初始项目自动带片尾稿与示例时间。正式片尾文案、词时间、`outroId` 与省略条件统一在 [outro.md](../common/outro.md)。
 - 字体在捕帧前加载，静止后不持续亚像素位移。需要不同字体或新布局时检查实际帧，不把三比例海报推定为三比例角色视频。
 
 用户明确要求交付名不带“候选/预览”时，可在`--unreviewed-audio`同时传`--review-name-reason '用户的实际命名要求'`。正常文件名不会改变听审结论；旁车记录保留原因和`listening:not_checked`。缺原因或未显式启用未听审输出仍拒绝。不为改名重新合成旁白。
