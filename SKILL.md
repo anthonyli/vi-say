@@ -26,4 +26,5 @@ metadata:
 - 脚本路径相对本技能目录。单期资料、[实际提示词](references/tools/production.md#调用时保存提示词)和成品留在当前制作项目。新配音只用获授权的声音。改稿或换声后，按最终音轨重新对齐字幕、口型和动作。
 - 完整项目开工时登记[交付清单](references/tools/delivery-check.md)。按[前审设置](references/workflow.md#html-前审)默认先交可播放的 HTML，确认当前版本后再出成片和配套物。用户明确跳过前审或只要预览时按其范围执行。
 - 正式自媒体交付运行 `python scripts/production.py check-delivery <正式清单> --handoff`。按[验收项目](references/stages/delivery.md)说明实际看过、听过和未检查的部分，内部状态默认留在交付说明中。
+- 交付和归档默认提供文件或目录入口，只有用户明确要求 ZIP 时才创建或重建压缩包。归档优先保留已验证可离线播放的同版 HTML 和依赖，没有完整同版 HTML 的视频保留原文件。
 - 按本期证据区分作者经历、用户对具体版本的认可和实际平台发布。发布须有明确授权，只有完成发布并取得凭据后才标记已发布。
