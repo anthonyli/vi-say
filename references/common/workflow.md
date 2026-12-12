@@ -50,6 +50,7 @@
 | 默认小龙项目、预览与正式渲染 | [production.md](../tools/production.md) | 默认 comic 主题；hero/steps/demo/stage/cta；渲染前自动检查；16:9 |
 | 积木、气泡、Bot、聚焦与字幕等动效模块 | [animation-modules.md](../tools/animation-modules.md) | 接入同一小龙入口，`cue` 词定时；16:9 |
 | 产品面板汇聚、节点拖放、关系图与报告生成 | [business-effects.md](../tools/business-effects.md) | 六类效果与八种新转场；支持无角色 studio 预设 |
+| 3D 掌机、像素风、机械按键与图卡 | [宣传片动效](../tools/promo-motion.md) | 按图层组合、校验和生成无声 HTML |
 | 其他可执行复用能力 | [reuse-map.md](../tools/reuse-map.md) | 已有脚本与当前自动化边界 |
 | 按项目归档交付产物 | [项目归档](archiving.md) | `production.py archive` 依清单去重、校验后清理 |
 | 原声同步剪辑 | [recorded-video.md](../tools/recorded-video.md) | 脚本按单源 EDL 执行，多源先整理母版 |

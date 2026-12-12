@@ -19,7 +19,7 @@ metadata:
 | [城市人文片](references/routes/city-story.md) | 从地名、历史和本地生活讲一座城，或续改已有城市片。 |
 | [GitHub 项目介绍](references/routes/github.md) | 介绍开源项目的价值、用法与适用人群，展示真实界面，标明当日 Star 数。 |
 | [产品演示与教程](references/routes/product.md) | 跟着真实界面完成一件事，看清操作与结果。 |
-| [官网与品牌宣传片](references/routes/promotional.md) | 为主页、品牌或新品做短片，突出一个卖点和下一步行动，可无口播。 |
+| [官网与品牌宣传片](references/routes/promotional.md) | 为主页、品牌或新品做短片，突出一个卖点和下一步行动，可无口播。可选[掌机、像素和机械按键动效](references/tools/promo-motion.md)。 |
 | [播客与访谈精华](references/routes/podcast.md) | 引用节目原画，用新旁白串起重点。 |
 | [文章与报告解读](references/routes/article.md) | 讲清原文的结论、证据和适用条件。 |
 | [知识科普与原理动画](references/routes/knowledge.md) | 用例子和图解讲懂概念、因果或选择依据。 |

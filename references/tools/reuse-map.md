@@ -11,6 +11,7 @@
 | 口播词定时 | `scripts/speech_cues.py`、`align_captions.py --cues` | 用 `cue` 词换算动作时间；whisper 词时间直接可用，ASR 差异需记录理由才能放行 |
 | 完整产品界面与字体 | `src/effects/product-shell.jsx`、`node-editor.jsx`、`product-views.jsx`、`assets/production/fonts/` | 保留成熟画面的比例、导航、工具栏、证据与审核布局；文案和数据通过 ui 配置，可变字体保留真实字重 |
 | 动效与转场 | `assets/remotion/effects/`、`src/effects/`、`cartoon-transitions.mjs` | 帧时间驱动动作、对象变化与转场，支持跳帧重现；新增实现须接入校验、绘制、采样和样例 |
+| [宣传片动效](promo-motion.md) | `assets/remotion/promo.mjs`、`effects/promo-*.mjs`、`src/promo.jsx` | [可运行样例](../../assets/production/promo/demo.json)覆盖掌机、像素、机械选择器和转场。`catalog --json` 中单列 `promo` |
 | GL 与原有转场 | `gl-transitions.json/mjs`、`src/gl-transition.jsx`、`cartoon-transitions.mjs`、`transition-selection.mjs` | 30 种上游 shader 与 5 种基础机制全部进入轮换，显式指定优先，其次场景匹配；7 个旧名兼容但不重复计数；保持声音与角色时间不变 |
 | 字幕显示 | `effects/captions.mjs`、`src/effects/highlight-caption.jsx` | 去显示标点、保护术语、关键词高亮，与导出的 SRT 一致 |
 | 字幕与语义时间 | `scripts/align_captions.py`、`audio_timing.py` | 基于实际声音生成或整理时间；ASR 有误时仍需修正，不能用文字估时替代 |

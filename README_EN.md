@@ -112,6 +112,7 @@ Generated narration uses complete-sentence samples covering every term, then ful
 | Characters and visuals | Dragon artwork, left/right placement, mirroring, audio-volume-driven mouth movement, colors, and fonts |
 | Diagrams and demonstrations | Steps, comparisons, flow relationships, bar charts, screenshots, recordings, and state changes |
 | Animation and transitions | Default comic-brick theme with fixed layouts, motion and a comic transition pool; breathing cue cards, spotlight, hand-drawn circles, typewriter, stamp and checklist, timed by spoken words |
+| [Promo motion](references/tools/promo-motion.md) | Animated 3D handheld, coin and cursor, pixel fireworks, orbiting icons, spring-loaded keys, rotary dial, scrolling cards and pop-up counters. Customize assets and timing for landscape or portrait silent HTML previews. |
 | Consistent outro | Comment → follow → like, with the same voice and measured word timings |
 | Posters | Image-generation guidance and separate compositions for three aspect ratios |
 | Publishing copy | Episode title, body, relevant links, engagement prompts, and hashtags |
