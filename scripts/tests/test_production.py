@@ -175,6 +175,7 @@ class Production(unittest.TestCase):
             self.assertIn('player.js',(out/'index.html').read_text())
 
     def test_pack_excludes_runtime_and_developer_artifacts(self):
+        from check_repo_contracts import guide_issues
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'skill.zip';package_skill(p)
             with zipfile.ZipFile(p) as z:
@@ -192,6 +193,9 @@ class Production(unittest.TestCase):
                 self.assertIn('vi-say/references/extensions.md',names)
                 self.assertIn('vi-say/assets/remotion/cartoon-transitions.mjs',names)
                 self.assertFalse(any('/tests/' in n or '/.cache/' in n or '/node_modules/' in n or '/validation/' in n for n in names))
+                self.assertTrue({'vi-say/AGENTS.md', 'vi-say/README.md'}.isdisjoint(names))
+                z.extractall(d)
+            self.assertEqual(list(guide_issues(Path(d) / 'vi-say')), [])
 
 
 if __name__=='__main__':unittest.main()
