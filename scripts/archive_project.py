@@ -28,6 +28,8 @@ KINDS = {
     'poster': {'.png', '.jpg', '.jpeg', '.webp', '.svg'}, 'captions': {'.srt', '.vtt'},
     'script': {'.txt', '.md'}, 'copy': {'.txt', '.md'}, 'document': {'.txt', '.md', '.pdf', '.html'},
     'prompt': {'.txt', '.md', '.json'},
+    'preview': {'.html', '.js', '.mjs', '.json', '.css', '.glb', '.wav', '.m4a', '.mp3',
+                '.mp4', '.webm', '.png', '.jpeg', '.jpg', '.webp', '.svg'},
 }
 RESOURCES = {'.ttf', '.otf', '.woff', '.woff2', '.safetensors', '.onnx', '.rnnn'}
 RESERVED = {'README.md', 'SHA256SUMS.txt'}
@@ -143,7 +145,7 @@ def validate_spec(root, spec):
                 f'discard[{index}] must be a relative path or glob string, e.g. "work/demo/check.log"')
         relative(pattern)
         require(any(pattern.startswith(source + '/') for source in sources), 'Discard patterns must stay within a selected source')
-    destinations = []
+    destinations, previews = [], []
     for row in spec['files'] + spec.get('resources', []):
         require(isinstance(row, dict) and not (set(row) - {'source', 'member', 'to', 'kind'}), 'Unknown file mapping field; see archive schema for source, to, kind and ZIP member')
         require(any(row['source'].startswith(s + '/') for s in sources), 'File sources must be inside the inventoried projects')
@@ -151,13 +153,21 @@ def validate_spec(root, spec):
         target = relative(row['to'])
         if row in spec['files']:
             require(row.get('kind') in KINDS and target.suffix.lower() in KINDS[row['kind']], 'Deliverable kind/extension mismatch; do not retain raw ZIPs or process files')
-            require(relative(row.get('member', row['source'])).suffix.lower() in KINDS[row['kind']], 'Select a deliverable source or a specific ZIP member; do not rename process files into artifacts')
+            source_suffix = relative(row.get('member', row['source'])).suffix.lower()
+            require(source_suffix in KINDS[row['kind']], 'Select a deliverable source or a specific ZIP member; do not rename process files into artifacts')
+            if row['kind'] == 'preview':
+                require(source_suffix == target.suffix.lower(), f'Keep the preview file extension: {target}')
+                previews.append(target)
             require(target.as_posix() not in RESERVED, 'README.md and SHA256SUMS.txt are generated')
             destinations.append(target.as_posix())
         else:
             require(target.parts[:2] in {('private', 'voice'), ('private', 'models'), ('.cache', 'fonts')}
                     and len(target.parts) > 2, 'Reusable resources go to private/voice, private/models, or .cache/fonts')
             local(root, row['to'])
+    entry_dirs = {path.parent for path in previews if path.name == 'index.html'}
+    for path in previews:
+        require(any(parent in entry_dirs for parent in path.parents),
+                f'Preview needs a preview index.html in its directory or an ancestor: {path}')
     file_destinations = set(destinations)
     resources = [row['to'] for row in spec.get('resources', [])]
     # Repeated resource targets are checked by content while building the plan.
@@ -299,6 +309,9 @@ def make_plan(root, spec, *, allow_existing=False, plan_schema=PLAN_SCHEMA):
                 continue
             resource_targets[row['to']] = identity
             resources.append(entry)
+        elif entry['kind'] == 'preview':
+            # The player resolves literal relative URLs, even when two files have identical bytes.
+            files.append(entry)
         elif entry['sha256'] in hashes:
             aliases[entry['to']] = hashes[entry['sha256']]
         else:

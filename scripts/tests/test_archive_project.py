@@ -81,6 +81,73 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(archive.run_plan(self.root,plan)['status'],'complete')
         self.assertEqual(list((self.root/'.cache/archive/staging').iterdir()),[])
 
+    def test_preview_keeps_each_relative_path_independent_of_video_deduplication(self):
+        self.put('outputs/demo/index.html', b'<script src="player.js"></script>')
+        self.put('outputs/demo/player.js', b'const clips = ["media/a.mp4", "media/b.mp4"];')
+        video = self.spec['files'][0]
+        entries = [
+            {'source': video['source'], 'to': 'v7/media/a.mp4', 'kind': 'preview'},
+            {'source': video['source'], 'to': 'v7/media/b.mp4', 'kind': 'preview'},
+            {'source': 'outputs/demo/player.js', 'to': 'v7/player.js', 'kind': 'preview'},
+            {'source': 'outputs/demo/index.html', 'to': 'v7/index.html', 'kind': 'preview'},
+        ]
+        self.spec['files'].append({**video, 'to': 'old.mp4'})
+        names = [row['to'] for row in entries]
+        self.spec['packages'][0]['files'].extend(names)
+        for first in (False, True):
+            with self.subTest(preview_first=first):
+                spec = deepcopy(self.spec)
+                if first:
+                    spec['files'][:0] = entries
+                else:
+                    spec['files'].extend(entries)
+                plan = archive.make_plan(self.root, spec)
+                self.assertEqual(plan['aliases'], {'old.mp4': 'video/final.mp4'})
+                self.assertEqual({row['to'] for row in plan['files']}, set(names + ['video/final.mp4', 'copy.txt']))
+        archive.run_plan(self.root, plan)
+        self.assertEqual(archive.run_plan(self.root, plan)['status'], 'already_complete')
+        verified = archive.verify_folder(self.destination())
+        with zipfile.ZipFile(self.destination() / 'delivery.zip') as bundle:
+            for name in names:
+                self.assertIn(name, verified)
+                self.assertEqual(bundle.read(name), (self.destination() / name).read_bytes())
+
+    def test_preview_needs_its_own_entry_point_in_destination_tree(self):
+        self.put('outputs/demo/index.html', b'<video src="media/clip.mp4"></video>')
+        self.spec['files'].append({'source': 'outputs/demo/final.mp4', 'to': 'v7/media/clip.mp4', 'kind': 'preview'})
+        for entry, kind in (('v6/index.html', 'preview'), ('v7/index.html', 'document'), ('v7/page.html', 'preview')):
+            with self.subTest(entry=entry, kind=kind):
+                spec = deepcopy(self.spec)
+                spec['files'].append({'source': 'outputs/demo/index.html', 'to': entry, 'kind': kind})
+                with self.assertRaisesRegex(ValueError, 'preview index.html'):
+                    archive.make_plan(self.root, spec)
+
+    def test_preview_checks_zip_member_extension_and_rejects_raw_zip(self):
+        source = 'outputs/demo/preview.zip'
+        with zipfile.ZipFile(self.root / source, 'w') as bundle:
+            bundle.writestr('site/index.html', b'<script src="player.js"></script>')
+            bundle.writestr('site/player.js', b'const duration = 12;')
+        self.spec['files'].append({'source': source, 'member': 'site/index.html', 'to': 'v2/index.html', 'kind': 'preview'})
+        player = {'source': source, 'member': 'site/player.js', 'to': 'v2/player.js', 'kind': 'preview'}
+        self.spec['files'].append(player)
+        self.plan()
+        player['to'] = 'v2/player.css'
+        with self.assertRaisesRegex(ValueError, 'preview file extension'):
+            self.plan()
+        del player['member']
+        with self.assertRaisesRegex(ValueError, 'specific ZIP member'):
+            self.plan()
+
+    def test_preview_media_cannot_stand_in_for_an_approved_video(self):
+        video = self.spec['files'][0]
+        video['kind'] = 'preview'
+        self.put('outputs/demo/index.html', b'<video src="final.mp4"></video>')
+        self.spec['files'].append({'source': 'outputs/demo/index.html', 'to': 'video/index.html', 'kind': 'preview'})
+        self.spec['approval'] = {'source': video['source'], 'quote': '可以发',
+                                 'sha256': archive.file_info(self.root / video['source'])['sha256']}
+        with self.assertRaisesRegex(ValueError, 'Select the approved video'):
+            self.plan()
+
     def test_partial_cleanup_can_resume_after_verifying_archive(self):
         plan=self.plan();original=Path.unlink;failed=[False]
         def fail_once(path,*args,**kwargs):
