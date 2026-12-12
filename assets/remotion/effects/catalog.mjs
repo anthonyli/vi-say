@@ -10,8 +10,22 @@ import {GL_TRANSITIONS} from '../gl-transitions.mjs';
 import {transitionPlan} from '../cartoon-motion.mjs';
 import {SCENE_TRANSITION_GROUPS} from '../transition-selection.mjs';
 import {COMIC_MOTION,COMIC_OUTRO_TRANSITION,COMIC_TRANSITION_PARAMS,COMIC_TRANSITION_POOL} from './comic-motion.mjs';
+import {PROMO_EFFECTS, validatePromo} from './promo-motion.mjs';
 
 const CSS_LABELS={slide:'横向滑入',radial:'圆形揭示',wipe:'擦除',flip:'透视翻入',converge:'汇聚展开'};
+
+function promoCatalog() {
+  const demo = new URL('../../production/promo/demo.json', import.meta.url);
+  const sample = JSON.parse(fs.readFileSync(demo, 'utf8'));
+  for (const key of validatePromo(sample)) {
+    const image = new URL(sample.images[key], demo);
+    if (!fs.statSync(image).isFile()) throw new Error('Missing promo image: ' + key);
+  }
+  for (const type of PROMO_EFFECTS) {
+    if (!sample.layers.some(layer => layer.type === type)) throw new Error('Missing promo example: ' + type);
+  }
+  return {effects: PROMO_EFFECTS, example: 'assets/production/promo/demo.json', entry: 'assets/remotion/promo.mjs'};
+}
 
 export function catalog(){
   const examples=new URL('../../production/examples/',import.meta.url),presets=new URL('../../production/presets/',import.meta.url);
@@ -31,12 +45,13 @@ export function catalog(){
     ...Object.keys(CARTOON_TRANSITIONS).map(name=>({name,label:CSS_LABELS[name],engine:'css',category:'基础转场',seconds:style.motion.transition,params:CSS_TRANSITION_PARAMS[name]})),
     ...GL_TRANSITIONS.map(t=>({...t,engine:'gl'})),
   ].map(t=>({...t,inDefaultPool:defaultTransitionPool.includes(t.name),inComicPool:comicTransitionPool.includes(t.name)}));
-  return {schemaVersion:3,effects:EFFECT_TYPES.map(type=>({type,fields:[...EFFECT_COMMON_FIELDS.filter(k=>type!=='focus'||!['enter','enterSeconds'].includes(k)),...EFFECT_FIELDS[type]],...(PRODUCT_UI_FIELDS[type]?{uiFields:PRODUCT_UI_FIELDS[type]}:{})})),botActions:BOT_ACTIONS,transitions:TRANSITION_NAMES,cssTransitions:Object.keys(CARTOON_TRANSITIONS),glTransitions:GL_TRANSITIONS.map(t=>t.name),transitionDetails,transitionAliases:Object.entries(TRANSITION_ALIASES).map(([alias,preset])=>({alias,...preset})),defaultTransitionPool,comicTransitionPool,comicTransitionParams:COMIC_TRANSITION_PARAMS,comicOutroTransition:COMIC_OUTRO_TRANSITION,comicMotion:COMIC_MOTION,automaticSelection:{policy:'explicit > scene relevance > seeded rotation',groups:SCENE_TRANSITION_GROUPS},presets:fs.readdirSync(presets).filter(n=>n.endsWith('.json')).map(n=>n.slice(0,-5)),templates};
+  return {schemaVersion:3,promo:promoCatalog(),effects:EFFECT_TYPES.map(type=>({type,fields:[...EFFECT_COMMON_FIELDS.filter(k=>type!=='focus'||!['enter','enterSeconds'].includes(k)),...EFFECT_FIELDS[type]],...(PRODUCT_UI_FIELDS[type]?{uiFields:PRODUCT_UI_FIELDS[type]}:{})})),botActions:BOT_ACTIONS,transitions:TRANSITION_NAMES,cssTransitions:Object.keys(CARTOON_TRANSITIONS),glTransitions:GL_TRANSITIONS.map(t=>t.name),transitionDetails,transitionAliases:Object.entries(TRANSITION_ALIASES).map(([alias,preset])=>({alias,...preset})),defaultTransitionPool,comicTransitionPool,comicTransitionParams:COMIC_TRANSITION_PARAMS,comicOutroTransition:COMIC_OUTRO_TRANSITION,comicMotion:COMIC_MOTION,automaticSelection:{policy:'explicit > scene relevance > seeded rotation',groups:SCENE_TRANSITION_GROUPS},presets:fs.readdirSync(presets).filter(n=>n.endsWith('.json')).map(n=>n.slice(0,-5)),templates};
 }
 if(process.argv[1]&&fs.realpathSync(process.argv[1])===fileURLToPath(import.meta.url)){
   const data=catalog();
   console.log(process.argv.includes('--json')?JSON.stringify(data,null,2):[
     `Effects (${data.effects.length}): ${data.effects.map(e=>e.type).join(', ')}`,
+    `Promo layers (${data.promo.effects.length}, ${data.promo.entry}): ${data.promo.effects.join(', ')}`,
     `Transitions (${data.transitions.length}; ${data.cssTransitions.length} CSS + ${data.glTransitions.length} GL):`,
     `Automatic selection (${data.defaultTransitionPool.length}): explicit > scene relevance > seeded rotation; exhaust unused effects before repeating`,
     `Comic theme pool (${data.comicTransitionPool.length}): ${data.comicTransitionPool.join(', ')}; outro ${data.comicOutroTransition}`,

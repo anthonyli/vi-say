@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 320 180" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#050632"/><stop offset=".39" stop-color="#3e238f"/><stop offset=".6" stop-color="#cb48b0"/><stop offset=".75" stop-color="#ff9360"/>
+    </linearGradient>
+    <linearGradient id="river" x2="0" y2="1">
+      <stop stop-color="#ff9c65"/><stop offset=".37" stop-color="#f94daa"/><stop offset="1" stop-color="#3949c9"/>
+    </linearGradient>
+    <path id="star" d="M0 0v3h-2v1h2v3h1V4h2V3H1V0Z"/>
+    <path id="spire" d="M0 0h3v8h4v4h5v28h-21V9h5V6h4Z"/>
+    <path id="lamp" d="M0 0h6v2H0Z M0 6h4v2H0Z M0 12h7v2H0Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h320v180H0Z"/>
+  <g fill="#fff3ce"><use href="#star" x="28" y="37"/><use href="#star" x="93" y="17"/><use href="#star" x="172" y="48"/><use href="#star" x="267" y="16"/>
+    <path d="M10 14h2v2h-2z M44 19h1v1h-1z M51 62h2v2h-2z M137 15h1v1h-1z M130 46h2v2h-2z M112 23h2v2h-2z M199 21h1v1h-1z M257 29h2v2h-2z M282 64h1v1h-1z M305 37h2v2h-2z"/>
+  </g>
+  <circle cx="224" cy="40" r="27" fill="#ff8bf4" opacity=".12"/>
+  <circle cx="224" cy="40" r="21" fill="#ffb4ec" opacity=".2"/>
+  <path fill="#ffeffb" d="M226 24a16 16 0 1 0 13 23 15 15 0 0 1-13-23"/>
+  <path fill="#fa89f7" opacity=".5" d="M19 68h87v1H19z M40 65h45v1H40z M237 54h83v1h-83z M246 57h24v1h-24z M175 73h30v1h-30z"/>
+  <path fill="#6544b9" d="M0 75l37 8 17-8 23 7 12-8 32 23 10-4 24 8 10-4 16 7 33-20 5 2 14-9 22 5 30-18 35 9v70H0Z"/>
+  <path fill="#24206e" d="M0 38l34 27 15 1 8 9 19 5 23 24 37 1 24 11 23-4 15-10 10 3 39-16 73-40v94H0Z"/>
+  <path fill="#0e103f" d="M0 72h22v15h27V74h15v29h16V89h16v11h13v9h18v10h17v6h22v-10h15v-9h9v-8h8v6h19V82h18v18h11V74h18v17h17V72h39v64H0Z"/>
+  <path fill="url(#river)" d="M0 127h320v53H0Z"/>
+  <path fill="#ffcb86" d="M122 130h85v1h-85z M141 135h35v2h-35z M165 141h23v1h-23z M146 146h19v1h-19z"/>
+  <path fill="#ee7eff" d="M99 141h33v2H99z M115 153h23v1h-23z M162 150h23v2h-23z M154 158h21v1h-21z"/>
+  <g fill="#08082f"><path d="M0 65h14v21h18v12h23v14h29v13h17v8h24v3H94v4H68v5h37v4h24v4h15v7h28v-5h20v-4h15v-6h25v-5h-14v-6h11v-8h21v-17h12V98h12V87h30V61h16v119H0Z"/>
+    <use href="#spire" x="40" y="65"/><use href="#spire" x="68" y="84"/><use href="#spire" x="259" y="77"/><use href="#spire" x="292" y="53"/>
+  </g>
+  <g fill="#ffbe64"><use href="#lamp" x="35" y="82"/><use href="#lamp" x="64" y="103"/><use href="#lamp" x="288" y="67"/><use href="#lamp" x="249" y="98"/></g>
+  <g fill="#5eedff"><use href="#lamp" x="16" y="89"/><use href="#lamp" x="91" y="114"/><use href="#lamp" x="214" y="111"/><use href="#lamp" x="276" y="106"/></g>
+  <path fill="#d256e3" d="M14 142h45v2H14z M90 154h24v2H90z M202 162h19v2h-19z M231 140h64v2h-64z"/>
+</svg>

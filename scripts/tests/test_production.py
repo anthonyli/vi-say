@@ -182,6 +182,7 @@ class Production(unittest.TestCase):
                 names=z.namelist()
                 self.assertIn('vi-say/assets/production/dragon.png',names)
                 self.assertIn('vi-say/assets/remotion/package-lock.json',names)
+                self.assertIn('vi-say/assets/remotion/src/promo.jsx',names)
                 for asset in ('city-motion.jsx', 'relief-lights.js', 'terrain/national-terrain-data.js'):
                     self.assertIn('vi-say/assets/city-story/'+asset,names)
                 self.assertIn('vi-say/scripts/city_motion.py',names)
@@ -201,6 +202,8 @@ class Production(unittest.TestCase):
                 self.assertTrue({'vi-say/AGENTS.md', 'vi-say/README.md'}.isdisjoint(names))
                 z.extractall(d)
             self.assertEqual(list(guide_issues(Path(d) / 'vi-say')), [])
+            subprocess.run(['node', 'assets/remotion/promo.mjs', 'assets/production/promo/demo.json', '--validate-only'],
+                           cwd=Path(d) / 'vi-say', check=True, stdout=subprocess.DEVNULL)
 
 
 if __name__=='__main__':unittest.main()

@@ -17,7 +17,7 @@ function secondsLabel(seconds) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-function ReviewPlayer({component, inputProps, meta, captions = [], title = '视频预览', shaderUnavailable}) {
+function ReviewPlayer({component, inputProps, meta, captions = [], title = '视频预览', shaderUnavailable, silent = false}) {
   const playerRef = useRef(null);
   const frameRef = useRef(0);
   const lastAudibleVolume = useRef(1);
@@ -117,7 +117,7 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
         renderLoading={() => <p className="loading">正在准备画面和声音</p>}/>
       {playing || (inputProps.credits?.cards && frame >= Math.ceil(inputProps.credits.start * meta.fps)) ? null : <button type="button" className="play" onClick={event => { event.stopPropagation(); toggle(event); }}>
         {playLabel}
-        <small>画面、字幕和口播一起开始</small>
+        <small>{silent ? '无声画面' : '画面、字幕和口播一起开始'}</small>
       </button>}
     </div>
     <div className="transport">
@@ -125,14 +125,16 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
       <span className="time">{clock(frame, meta.fps)} / {clock(meta.durationInFrames, meta.fps)}</span>
       <input aria-label="进度" type="range" min={0} max={Math.max(0, meta.durationInFrames - 1)} value={Math.min(frame, Math.max(0, meta.durationInFrames - 1))}
         onChange={event => seekTo(Number(event.target.value))}/>
-      <button type="button" onClick={toggleSound}>{soundOff ? '打开声音' : '静音'}</button>
-      <input aria-label="音量" type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume}
-        onChange={event => {
-          const next = Number(event.target.value);
-          setVolume(next);
-          playerRef.current?.setVolume(next);
-          if (next > 0 && muted) playerRef.current?.unmute();
-        }}/>
+      {!silent && <>
+        <button type="button" onClick={toggleSound}>{soundOff ? '打开声音' : '静音'}</button>
+        <input aria-label="音量" type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume}
+          onChange={event => {
+            const next = Number(event.target.value);
+            setVolume(next);
+            playerRef.current?.setVolume(next);
+            if (next > 0 && muted) playerRef.current?.unmute();
+          }}/>
+      </>}
       <button type="button" onClick={() => playerRef.current?.requestFullscreen()}>全屏</button>
     </div>
     {!!inputProps.routeStops?.length && <nav className="city-stops" aria-label="城内地点">

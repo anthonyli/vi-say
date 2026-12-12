@@ -1,0 +1,35 @@
+{
+  "title": "山谷奇遇 · 宣传片动效样例",
+  "width": 1280, "height": 720, "fps": 30, "duration": 19,
+  "images": {"dawn":"dawn.svg", "dusk":"dusk.svg"},
+  "layers": [
+    {"type":"backdrop","start":0,"duration":1.8,"image":"dawn"},
+    {"type":"coin","start":0,"duration":1.8,"at":1.15,"x":0.5,"y":0.52},
+    {"type":"pixel-cursor","start":0,"duration":1.8,"at":1.15,"x":0.5,"y":0.52},
+    {"type":"pop-text","start":0,"duration":1.55,"text":"投一枚金币","y":0.18},
+    {"type":"handheld","start":1.8,"duration":3.5,"screen":"dawn","alternate":"dusk","shell":"#ffbf25"},
+    {"type":"pop-text","start":2.3,"duration":2.3,"text":"山谷奇遇","color":"#ffda4e"},
+    {"type":"backdrop","start":5.3,"duration":2.7,"image":"dusk","zoom":1.09},
+    {"type":"sparkles","start":5.3,"duration":2.7,"count":54},
+    {"type":"fireworks","start":5.3,"duration":2.7,"bursts":[
+      {"at":0.5,"x":0.33,"y":0.32,"radius":0.23,"color":"#75e7ff"},
+      {"at":0.93,"x":0.65,"y":0.29,"radius":0.24,"color":"#ff91ef"},
+      {"at":1.47,"x":0.48,"y":0.42,"radius":0.28,"color":"#ffda4e"}
+    ]},
+    {"type":"backdrop","start":8,"duration":3,"color":"#e4ff88","toColor":"#baff23"},
+    {"type":"orbit","start":8,"duration":3,"title":"下一站","badge":"LEVEL  02","subtitle":"去哪儿？"},
+    {"type":"backdrop","start":11,"duration":3,"color":"#d4caff","toColor":"#9683fe"},
+    {"type":"selector","start":11,"duration":3,"title":"选一条路线","count":12,"unit":"条路线",
+      "labels":["山间","日落","出发"],"actions":[{"at":0.8,"key":0,"count":6},{"at":1.43,"key":1,"count":3},{"at":2.1,"key":2,"count":1}]},
+    {"type":"backdrop","start":14,"duration":3.3,"color":"#202124","toColor":"#0e0f10"},
+    {"type":"ticker","start":14,"duration":3.3,"images":["dawn","dusk"],
+      "values":[{"at":0,"count":12,"unit":"条路线"},{"at":1.45,"count":1,"unit":"个终点"}]},
+    {"type":"pixel-reveal","start":16.7,"duration":0.6,"image":"dawn"},
+    {"type":"backdrop","start":17.3,"duration":1.7,"image":"dawn","zoom":1.15},
+    {"type":"pop-text","start":17.3,"duration":1.7,"text":"向山谷出发","y":0.5,"size":0.15},
+    {"type":"glitch","start":1.6,"duration":0.4,"at":0.2},
+    {"type":"pixel-swipe","start":7.7,"duration":0.6,"at":0.3},
+    {"type":"slash","start":10.7,"duration":0.6,"color":"#ad9bff"},
+    {"type":"iris","start":13.8,"duration":0.5,"color":"#caff42"}
+  ]
+}
