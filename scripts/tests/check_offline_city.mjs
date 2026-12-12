@@ -20,7 +20,19 @@ try {
     onLog: () => {},
   });
   await page.goto({ url, timeout: 30000 });
+  await page.evaluate(() => {
+    window.cityVideoSources = new Set();
+    new MutationObserver(() => {
+      for (const video of document.querySelectorAll('video')) window.cityVideoSources.add(video.src);
+    }).observe(document.body, { subtree: true, childList: true, attributeFilter: ['src'] });
+  });
   assert.deepEqual(await page.evaluate(checkCityPictures), []);
+  const missingFlights = await page.evaluate(() => {
+    const stops = window.viSayPreview.props.routeStops;
+    return [...window.cityVideoSources]
+      .filter(url => stops.some((stop, i) => stop.stableRoute && url.includes('/hop-' + i + '.mp4')));
+  });
+  assert.deepEqual(missingFlights, [], '平移路线不应加载未生成的飞行影片');
   const visited = await page.evaluate(async () => {
     const buttons = [...document.querySelectorAll('nav[aria-label="城内地点"] button')];
     const labels = [];

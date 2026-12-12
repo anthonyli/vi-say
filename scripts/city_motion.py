@@ -81,13 +81,81 @@ def particle_colors(photo):
     return base64.b64encode(grid.tobytes()).decode('ascii')
 
 
+def stable_route_map(model, texture, directory):
+    """Bake one north-up basemap for the whole episode in the terrain coordinate system."""
+    street = model.pop('streetMap', None)
+    if not any(s.get('stableRoute') for s in model['stops']):
+        return []
+    terrain = model['terrain']
+    if street:
+        # Project the 3D model grid into the supplied north-up Web Mercator raster.
+        zoom, tile, scale = street['zoom'], street['tile'], street['scale']
+        if not isinstance(zoom, int) or not 0 <= zoom <= 24 or not all(
+                math.isfinite(v) and v > 0 for v in (tile, scale)):
+            raise ValueError('streetMap 的缩放层级、瓦片尺寸或显示比例无效')
+        factor = 2 ** (zoom - terrain['zoom'])
+        def project(point):
+            return [((origin + v/terrain['size'])*factor - street[axis])*tile
+                    for axis,origin,v in zip(('x','y'), (terrain['x'],terrain['y']), point)]
+        src = Path(street['image'])
+        with Image.open(src) as im:
+            width, height = im.size
+            ext = {'JPEG': '.jpg', 'PNG': '.png'}[im.format]
+        name = 'route-basemap' + ext
+        labels = []
+        for item in street.get('labels', []):
+            lon, lat = item['lon'], item['lat']
+            x = ((lon+180)/360 * 2**zoom - street['x'])*tile
+            y = ((1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2 * 2**zoom - street['y'])*tile
+            labels.append(dict(label=item['label'], point=[x,y]))
+        for i, stop in enumerate(model['stops']):
+            stop['mapPoint'] = project(stop['mapPoint'])
+            x,y = stop['mapPoint']
+            if not 0 <= x <= width or not 0 <= y <= height:
+                raise ValueError(f"街区底图未覆盖站点：{stop['label']}")
+            route = stop.get('stableRoute')
+            if not route:
+                continue
+            if street.get('locationsOnly'):
+                points = [model['stops'][max(0,i-1)]['mapPoint'], stop['mapPoint']]
+                route['alongRoad'] = False
+            else:
+                points = [project(p) for p in route['path']]
+                if any(not (0 <= x <= width and 0 <= y <= height) for x,y in points):
+                    raise ValueError(f"街区底图未覆盖路线：{stop['label']}")
+            distances = [0.]
+            for a,b in zip(points,points[1:]):
+                distances.append(distances[-1] + math.dist(a,b))
+            route.update(path=points, distances=distances, width=width, height=height,
+                         scale=scale, file=name, labels=labels)
+        return [[str(src), name]]
+    w, h = terrain['w'], terrain['h']
+    ratio = 3072 / max(w, h)
+    size = (max(1, round(w*ratio)), max(1, round(h*ratio)))
+    with Image.open(texture) as source:
+        image = source.convert('RGB').resize(size, Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(image)
+    def pixels(path):
+        return [(x*size[0]/w, y*size[1]/h) for x,y in path]
+    network = model.get('network') or {}
+    for ring in network.get('water', []):
+        if len(ring) >= 3:
+            draw.polygon(pixels(ring), fill=INK['water'])
+    for road in network.get('roads', []):
+        major = road.get('cls') in ('primary','secondary','trunk','motorway')
+        draw.line(pixels(road['path']), fill=INK['artery' if major else 'street'], width=3 if major else 1)
+    name = 'route-basemap.jpg'
+    image.save(directory/name, quality=90)
+    return [[str(directory/name), name]]
+
+
 def overview_maps(model, texture, directory):
     assets = []
     terrain = model['terrain']
     with Image.open(texture) as image:
         surface = image.convert('RGB')
     for i, path in enumerate(model['legs']):
-        if model['stops'][i].get('approvedView') or model['stops'][i].get('streetFlight') or not path or len(path) < 2 or all(p == path[0] for p in path):
+        if model['stops'][i].get('stableRoute') or model['stops'][i].get('approvedView') or model['stops'][i].get('streetFlight') or not path or len(path) < 2 or all(p == path[0] for p in path):
             continue
         x, z = zip(*path)
         scale = min(750 / max(1, max(x)-min(x)), 455 / max(1, max(z)-min(z)))
@@ -129,6 +197,8 @@ def transfer_panoramas(model, route_dir):
     assets = []
     for i in range(1, len(stops)):
         previous, stop = stops[i-1:i+1]
+        if stop.get('stableRoute'):
+            continue
         available = stop['start'] - previous['start'] - previous['flightSeconds']
         seconds = min(4.8, available * .6)
         during_flight = bool(stop.get('streetFlight') or stop.get('panoramaDuringFlight'))

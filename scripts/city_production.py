@@ -42,6 +42,31 @@ def check_english_sentences(plan, rows):
         raise ValueError('整篇城市片英文字幕缺少句末标点，请按完整英文句意核对译稿后再生成。')
 
 
+def previous_street_map(output, city_id):
+    """Resolve the last edition once so its map and projection come from the same version."""
+    edition = (output/'latest').resolve()
+    timeline = edition/'timeline.js'
+    if not timeline.is_file():
+        return None
+    source = timeline.read_text(encoding='utf-8').strip()
+    prefix = 'window.viSayPreview = '
+    if not source.startswith(prefix):
+        return None
+    props = json.loads(source[len(prefix):].rstrip(';'))['props']
+    if str(props.get('map', {}).get('currentId')) != str(city_id):
+        return None
+    saved = props.get('streetMap')
+    if saved:
+        image = saved['image']
+        if Path(image).name != image:
+            raise ValueError('上一版街图引用无效')
+        return dict(saved, image=str((edition/'media'/image).resolve(strict=True)))
+    # Older editions contain the displayed map but may lack its geographic registration.
+    if any(s.get('stableMap') or s.get('stableRoute', {}).get('file') for s in props.get('routeStops', [])):
+        raise ValueError('上一版使用了单独的街区底图。请从该版制作计划沿用 streetMap 底图及配准参数，避免退回全市地形图。')
+    return None
+
+
 def check_city_script(plan_file, draft_file):
     rows = read_json(draft_file)['captions']
     if not rows or any(not isinstance(c.get('text'), str) or not c['text'].strip() for c in rows):
@@ -365,11 +390,18 @@ def build_review(plan_file, output):
         if model:
             model['stops'][-1]['end'] = credits['start']
         duration = credits['end']
+    output = output.resolve()
     labels = [plan['title'], *(shot['label'] for shot in shots)]
     for group in reveals:
         labels.extend([group['title'], *(item['text'] for item in group['items'])])
     if model:
         labels.extend(stop['label'] for stop in model['stops'])
+        labels.extend(stop['shortLabel'] for stop in model['stops'] if stop.get('shortLabel'))
+        if any(stop.get('stableRoute') for stop in model['stops']):
+            street_map = model.get('streetMap') or previous_street_map(output, config['currentId'])
+            if street_map:
+                model['streetMap'] = street_map
+                labels.extend(item['label'] for item in street_map.get('labels', []))
         for kind in ('roads', 'landmarks'):
             labels.extend(row.get('name', '') for row in model['annotations'][kind])
     if credits:
@@ -390,20 +422,25 @@ def build_review(plan_file, output):
     if plan.get('district_atlas'):
         from city_motion import district_atlas
         doc['districtAtlas'] = district_atlas(plan['district_atlas'], config['districts'], cue_starts, base, assets)
-    output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.city-review-') as tmp:
         tmp = Path(tmp)
         data = tmp/'build.json'
         media = [[str(p), name] for p,name in assets.items()]
         if model:
-            from city_motion import contour_texture, overview_maps, transfer_panoramas
+            from city_motion import contour_texture, overview_maps, stable_route_map, transfer_panoramas
+            street_texture = texture
             if model['terrain'].get('surface') != 'contour':
                 texture = contour_texture(model['terrain'], texture, config['districts'], tmp)
             model['terrain']['surface'] = 'contour'
             model['districts'] = config['districts']
             media.extend(transfer_panoramas(model, (base / route_file).parent))
             media.extend(approved_views)
+            street_map = model.get('streetMap')
+            street_assets = stable_route_map(model, street_texture, tmp)
+            media.extend(street_assets)
+            if street_map and street_assets:
+                doc['streetMap'] = dict(street_map, image=street_assets[0][1])
             media.extend(overview_maps(model, texture, tmp))
             doc['routeStops'] = model['stops']
             media.append([str(texture), 'terrain-texture'])

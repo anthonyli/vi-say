@@ -68,7 +68,7 @@ export async function buildRoute(model, target, require, browser, city) {
         const shot=await page.evaluate(index=>window.municipalShot(index),i);
         await fs.writeFile(path.join(media,stop.cityPanorama.districtFile),Buffer.from(shot,'base64'));
       }
-      if (stop.approvedView) continue;
+      if (stop.approvedView || stop.stableRoute) continue;
       // Match the preview timeline so camera moves are not resampled at playback.
       const fps = Math.max(30, Math.min(60, Math.round(model.fps || 30))),
         count = Math.max(2, Math.ceil(stop.flightSeconds * fps));

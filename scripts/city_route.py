@@ -121,9 +121,13 @@ def load_route(base, filename, shots, cue_starts, fps):
     path = (base / filename).resolve()
     read = lambda p: json.loads(p.read_text(encoding='utf-8-sig'))
     spec = read(path)
+    route_dir = path.parent
     terrain = read(path.parent / spec['terrain'])
     annotations = read(path.parent / spec['annotations'])
     texture = (path.parent / spec['texture']).resolve(strict=True)
+    camera = spec.get('routeCamera', 'stable')
+    if camera not in ('stable', 'cinematic'):
+        raise ValueError('routeCamera 须为 stable 或 cinematic')
     stops = []
     if not str(spec.get('attribution', '')).strip():
         raise ValueError('三维模型需要底图、建筑和高程来源 attribution')
@@ -206,6 +210,21 @@ def load_route(base, filename, shots, cue_starts, fps):
             stop['flightSeconds'] = min(stop['flightSeconds'], available)
         if stop['flightSeconds'] > available + 1e-8 or stop['flightSeconds'] * fps < 2:
             raise ValueError(f"请缩短到站飞行或延长首镜以显示图片：{stop['label']}")
-        stop['overviewSeconds'] = 0 if i else stop['flightSeconds'] * .53
-    return dict(terrain=terrain, annotations=annotations, stops=stops, network=network, legs=legs, fps=fps,
-                attribution=spec['attribution'], municipalOverview=bool(spec.get('municipal_overview'))), texture
+        stop['mapPoint'] = points[i]
+        street_model = any(s.get('presentation') == 'street-model' and stop['start'] <= s['start'] < stop['end']
+                           for s in shots)
+        if camera == 'stable' and not street_model and not any(stop.get(key) for key in
+                ('approved_view', 'streetFlight', 'streetScene', 'panorama', 'panoramaDuringFlight')):
+            route_path = legs[i] or [points[max(0,i-1)], points[i]]
+            distances = [0.]
+            for a,b in zip(route_path,route_path[1:]):
+                distances.append(distances[-1] + math.dist(a,b))
+            stop['stableRoute'] = dict(path=route_path, distances=distances, alongRoad=bool(legs[i]),
+                                       width=terrain['w'], height=terrain['h'])
+        stop['overviewSeconds'] = 0 if i or 'stableRoute' in stop else stop['flightSeconds'] * .53
+    model = dict(terrain=terrain, annotations=annotations, stops=stops, network=network, legs=legs, fps=fps,
+                attribution=spec['attribution'], municipalOverview=bool(spec.get('municipal_overview')))
+    if spec.get('streetMap'):
+        street = spec['streetMap']
+        model['streetMap'] = dict(street, image=str((route_dir / street['image']).resolve(strict=True)))
+    return model, texture

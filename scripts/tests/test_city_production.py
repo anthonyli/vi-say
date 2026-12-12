@@ -10,7 +10,7 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'scripts'))
-from city_production import build_review, check_english_sentences, map_config, pacing, supplement
+from city_production import build_review, check_english_sentences, map_config, pacing, previous_street_map, supplement
 
 
 class CityStory(unittest.TestCase):
@@ -35,6 +35,23 @@ class CityStory(unittest.TestCase):
         rows[1]['en'] += '?'
         check_english_sentences({}, rows)
         check_english_sentences(dict(scope='excerpt'), [dict(en='City streets')])
+
+    def test_map_revision_uses_only_the_same_city_and_preserves_registration(self):
+        last = self.base/'v1'
+        (last/'media').mkdir(parents=True)
+        (self.base/'latest').symlink_to(last)
+        props = dict(map=dict(currentId='A'), routeStops=[dict(stableRoute=dict(file='route-basemap.jpg'))])
+        def write():
+            (last/'timeline.js').write_text('window.viSayPreview = '+json.dumps(dict(props=props))+';')
+        write()
+        self.assertIsNone(previous_street_map(self.base, 'B'))
+        with self.assertRaisesRegex(ValueError, '配准参数'):
+            previous_street_map(self.base, 'A')
+        image = last/'media/route-basemap.jpg'
+        image.touch()
+        props['streetMap'] = dict(image=image.name, scale=.9, x=12, y=34, tile=512, zoom=10)
+        write()
+        self.assertEqual(previous_street_map(self.base, 'A'), dict(props['streetMap'], image=str(image.resolve())))
 
     def test_add_only_in_place_and_noop(self):
         rows = [dict(kind=kind, after='老街。', text=text, source='史料')

@@ -40,7 +40,7 @@ class CityRouteReview(unittest.TestCase):
                 roads=[dict(cls='primary', path=[[20,20],[60,20],[60,60]])],
                 water=[[[0,80],[10,90],[4,97]]]))
             spec['routeSpeed'] = 2
-            plan=dict(scope='excerpt',title='三维测试',fps=24,map=mp,audio='a.wav',captions=write('caps.json',dict(captions=[dict(start=.1,end=4.8,text='走过钟楼。',en='Visit the tower.')])),route3d=write('route.json',spec),shots=[dict(start=0,map='intro'),dict(start=1,image='red.png'),dict(start=2,image='blue.png',transition='dissolve'),dict(start=3,image='green.png')])
+            plan=dict(scope='excerpt',title='三维测试',fps=24,map=mp,audio='a.wav',captions=write('caps.json',dict(captions=[dict(start=.1,end=4.8,text='走过钟楼。',en='Visit the tower.',keywordsEn=['tower'])])),route3d=write('route.json',spec),shots=[dict(start=0,map='intro'),dict(start=1,image='red.png'),dict(start=2,image='blue.png',transition='dissolve'),dict(start=3,image='green.png')])
             plan['shots'][2]['photo_transition'] = 'city-arch'
             planfile=root/write('plan.json',plan)
             out=root/'previews'
@@ -61,6 +61,49 @@ class CityRouteReview(unittest.TestCase):
                 build_review(planfile,out)
             del plan['shots'][1]['label']
             write('plan.json', plan)
+            stable = build_review(planfile, root/'stable').parent
+            props = json.loads((stable/'timeline.js').read_text().split(' = ',1)[1].strip().rstrip(';'))['props']
+            self.assertEqual(props['captions'][0]['text'], '走过钟楼')
+            self.assertEqual(props['captions'][0]['en'], 'Visit the tower.')
+            self.assertEqual(props['captions'][0]['keywords'], ['钟楼'])
+            self.assertEqual(props['captions'][0]['keywordsEn'], ['tower'])
+            self.assertIn('Visit the tower.\n', (stable/'英文字幕.srt').read_text())
+            self.assertTrue((stable/'media/route-basemap.jpg').is_file())
+            self.assertGreater(len(props['routeStops'][1]['stableRoute']['path']), 2)
+            for station in props['routeStops']:
+                self.assertNotIn('cityPanorama', station)
+                self.assertNotIn('overview', station)
+            self.assertFalse((stable/'media/hop-1.mp4').exists())
+            # A 3D stop may lead into a flat map, including one inherited by a revision.
+            lon, lat = coord(40, 20)
+            street = dict(image='green.png', zoom=4, x=8, y=8, tile=512, scale=12,
+                          labels=[dict(label='沿途旧称', lon=lon, lat=lat)])
+            mixed = dict(spec, stops=[dict(stops[0], streetScene=True), dict(stops[1], shortLabel='旧钟')],
+                         streetMap=street)
+            write('route.json', mixed)
+            for term in ('旧钟', '沿途旧称'):
+                write('plan.json', dict(plan, forbidden_mentions=[term]))
+                with self.assertRaisesRegex(ValueError, term):
+                    build_review(planfile, root/'mixed')
+            write('plan.json', plan)
+            # Both stations fit, but the detour crosses the southern edge.
+            mixed['road_legs'] = write('legs.json', {'1': [[20,20],[20,95],[60,95],[60,60]]})
+            write('route.json', mixed)
+            with self.assertRaisesRegex(ValueError, '街区底图未覆盖路线'):
+                build_review(planfile, root/'mixed')
+            street['locationsOnly'] = True
+            write('route.json', mixed)
+            preview = build_review(planfile, root/'mixed')
+            self.assertTrue((preview.parent/'media/hop-0.mp4').is_file())
+            self.assertFalse((preview.parent/'media/hop-1.mp4').exists())
+            subprocess.run(['node', str(ROOT/'scripts/tests/check_offline_city.mjs'), str(preview)], check=True)
+            write('route.json', spec)
+            write('plan.json', dict(plan, forbidden_mentions=['沿途旧称']))
+            with self.assertRaisesRegex(ValueError, '沿途旧称'):
+                build_review(planfile, root/'mixed')
+            write('plan.json', plan)
+            spec['routeCamera'] = 'cinematic'
+            write('route.json', spec)
             first=build_review(planfile,out).parent
             self.assertEqual(first.name,'v1')
             timeline=json.loads((first/'timeline.js').read_text().split(' = ',1)[1].strip().rstrip(';'))

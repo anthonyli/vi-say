@@ -156,6 +156,25 @@ export async function checkCityPictures() {
     },'区县图与旁白不符 '+row.name);
   }
   for(const [i,stop] of routeStops.entries()){
+    if(stop.stableRoute){
+      const previous = routeStops[Math.max(0,i-1)];
+      const names = [previous, stop].map(s => s.shortLabel || s.label);
+      const samples = [stop.start + stop.flightSeconds/2, stop.start + stop.flightSeconds + .1];
+      for(const t of samples){
+        const shot = shots.find(s => s.start <= t && t < s.end);
+        if(!shot || t >= stop.end || t < (opening.introEnd ?? 0) || shot.presentation==='full-photo' ||
+           (districtAtlas && t >= districtAtlas.entries[0].start && t < districtAtlas.end))continue;
+        await seek(Math.ceil(t*fps),()=>{
+          const layer = document.querySelector('[data-stable-route="'+i+'"]');
+          const image = layer?.querySelector('[data-route-base]');
+          const labels = layer?.querySelector('[data-route-endpoints]')?.textContent;
+          return loaded(image) && names.every(name => labels?.includes(name)) &&
+            getComputedStyle(image).transform === 'none' &&
+            Math.abs(parseFloat(getComputedStyle(image).width) -
+              stop.stableRoute.width * (stop.stableRoute.scale ?? 3600/Math.max(stop.stableRoute.width,stop.stableRoute.height))) < 1;
+        },'固定比例尺地图或起讫站未显示 '+stop.label);
+      }
+    }
     const w=stop.cityPanorama;
     const wideStart=stop.start-((w?.duringFlight ?? stop.streetFlight) ? 0 : (w?.seconds ?? 0));
     if(w && wideStart+w.seconds*.3 >= (opening.introEnd ?? 0)){

@@ -1,3 +1,4 @@
+import {StableRoute} from './stable-route.jsx';
 import {RouteOverview, CityPhotoInk, cityPhotoReveal} from './city-motion.jsx';
 import { routeInk } from './route-palette.js';
 import React from 'react';
@@ -225,11 +226,11 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
   const fromModel = prior?.presentation === 'street-model' && !inFlight;
   const {opening,closing,progress} = photoMotion(time,stop,stops[i+1],shots,districtAtlas,credits);
   const visible = showPhoto ? ease(progress) : 0;
-  const leader = ease(progress/.74), distance = leader*leaderLength;
+  const leader = stop.stableRoute ? 1 : ease(progress/.74), distance = leader*leaderLength;
   const bend = Math.min(1,distance/diagonal);
   const tipX = pin.x+(elbow.x-pin.x)*bend+Math.max(0,distance-diagonal);
   const tipY = pin.y+(elbow.y-pin.y)*bend;
-  const scale = .035+.965*ease((progress-.10)/.90);
+  const scale = stop.stableRoute ? 1 : .035+.965*ease((progress-.10)/.90);
   const Video = rendering ? OffthreadVideo : Html5Video;
   const parts = stop.label.split(' · '),
     primary = parts.at(-1),
@@ -262,6 +263,8 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
       data-travel={inFlight ? 'flight' : 'landed'}
       data-bubble={visible.toFixed(2)}
     >
+      {stop.stableRoute ? <StableRoute stops={stops} index={i} progress={ease(local/flightTime)}
+        src={media(stop.stableRoute.file ?? 'route-basemap.jpg',rendering)} city={map.series.at(-1).name}/> : <>
       <Img
         key={'destination-' + i}
         src={media('stop-' + i + '.jpg', rendering)}
@@ -291,7 +294,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
       )}
       {stops.map((leg, k) => {
         const length = leg.flightSeconds ?? 1.3;
-        if (time < leg.start - 1.2 || time >= leg.start + length) return null;
+        if (leg.stableRoute || time < leg.start - 1.2 || time >= leg.start + length) return null;
         return (
           <Sequence
             from={Math.ceil(leg.start * fps)}
@@ -345,6 +348,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
       {inFlight && stop.walk?.steps?.length > 0 && (
         <RouteCard walk={stop.walk} progress={Math.max(0, Math.min(1, local / flightTime))} target={primary} street={stop.streetFlight} />
       )}
+      </>}
       {showPhoto && (
         <>
           <svg data-photo-leader="" width="1280" height="720" aria-hidden="true"
