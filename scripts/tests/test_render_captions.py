@@ -143,6 +143,24 @@ class CaptionTests(unittest.TestCase):
             with self.assertRaises(FileExistsError): captions.render(self.video,self.cues,self.output,self.srt)
         self.assertEqual(self.output.read_bytes(),b'keep')
 
+    def test_srt_only_needs_no_video_and_preserves_punctuation_on_request(self):
+        source = self.root / 'cues.json'
+        source.write_text(json.dumps({'captions': [
+            dict(start=0, end=1, text='外面-5°C。'), dict(start=1, end=2, text='降幅是3.5%。')]}))
+        args = ['--mode', 'srt-only', '--captions', str(source), '--srt', str(self.srt)]
+        self.video.unlink()
+        with patch.object(captions.subprocess, 'run', side_effect=AssertionError('no encoder')):
+            self.assertEqual(captions.main([*args, '--validate-only']), 0)
+            self.assertFalse(self.srt.exists())
+            self.assertEqual(captions.main([*args, '--keep-punctuation']), 0)
+        self.assertEqual(set(self.root.iterdir()), {source, self.srt})
+        text = self.srt.read_text()
+        self.assertIn('00:00:00,000 --> 00:00:01,000\n外面-5°C。', text)
+        self.assertIn('00:00:01,000 --> 00:00:02,000\n降幅是3.5%。', text)
+        with self.assertRaises(SystemExit), patch('sys.stderr'):
+            captions.main(args)
+        self.assertEqual(self.srt.read_text(), text)
+
     def test_sidecar_copies_without_reencoding(self):
         with patch.object(captions.subprocess,'run',side_effect=AssertionError('no encoding')):
             result=captions.render(self.video,self.cues,self.output,self.srt,mode='sidecar')

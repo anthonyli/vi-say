@@ -6,7 +6,8 @@
 
 Burn mode overlays the original skill's rounded dark caption box on the full
 picture. Scene layouts must leave room for captions; no scale, crop or pad is used.
-Sidecar mode copies the original MP4 unchanged and writes only separate SRT.
+Sidecar mode copies the MP4 unchanged alongside the SRT. SRT-only mode writes
+subtitles from reviewed cues without requiring a video.
 This validates timing structure, not ASR accuracy, pronunciation or listening.
 """
 from __future__ import annotations
@@ -192,8 +193,8 @@ def display_cues(cues):
     return rows
 
 
-def srt_text(captions, *, language=None):
-    if language != "en":
+def srt_text(captions, *, language=None, keep_punctuation=False):
+    if language != "en" and not keep_punctuation:
         captions = display_cues(captions)
     entries = []
     for i, cue in enumerate(captions, 1):
@@ -359,23 +360,41 @@ def render(video, captions, output, srt, *, mode='burn', ffmpeg='ffmpeg', font_n
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--video', required=True)
+    parser.add_argument('--video', help='Source MP4 for burn or sidecar')
     parser.add_argument('--captions', required=True, help='Reviewed captions JSON; timestamps in seconds')
-    parser.add_argument('--output', required=True)
+    parser.add_argument('--output', help='New MP4 for burn or sidecar')
     parser.add_argument('--srt', required=True)
-    parser.add_argument('--mode', choices=['burn', 'sidecar'], default='burn')
+    parser.add_argument('--mode', choices=['burn', 'sidecar', 'srt-only'], default='burn')
+    parser.add_argument('--keep-punctuation', action='store_true',
+                        help='Preserve authored punctuation for a standalone SRT')
     parser.add_argument('--ffmpeg', default=os.environ.get('FFMPEG_BIN', 'ffmpeg'))
     parser.add_argument('--font-name', default='PingFang SC')
     parser.add_argument('--font-size', type=int, default=40)
     parser.add_argument('--font-file', help='Optional local font for measurement and libass; name must match --font-name')
     parser.add_argument('--validate-only', action='store_true')
     args = parser.parse_args(argv)
+    if args.mode == 'srt-only':
+        if args.video or args.output:
+            parser.error('srt-only takes --captions and --srt without MP4 paths')
+    elif not args.video or not args.output or args.keep_punctuation:
+        parser.error('burn and sidecar require --video and --output; --keep-punctuation is for srt-only')
     try:
         captions = validate_captions(json.loads(Path(args.captions).read_text(encoding='utf-8')))
-        validate_paths(args.video, args.output, args.srt)
-        ass_text(captions, args.font_name, args.font_size, args.font_file)
         result = {'valid': True, 'captions': len(captions), 'quality_assessed': False}
-        if not args.validate_only:
+        if args.mode == 'srt-only':
+            path = Path(args.srt)
+            if path.suffix.lower() != '.srt' or path.exists() or path.is_symlink():
+                raise ValueError('Use a new .srt output path')
+            text = srt_text(captions, keep_punctuation=args.keep_punctuation)
+            if not args.validate_only:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open('x', encoding='utf-8') as stream:
+                    stream.write(text)
+                result.update(mode=args.mode, srt=str(path))
+        elif args.validate_only:
+            validate_paths(args.video, args.output, args.srt)
+            ass_text(captions, args.font_name, args.font_size, args.font_file)
+        else:
             result = render(args.video, captions, args.output, args.srt, mode=args.mode,
                             ffmpeg=args.ffmpeg, font_name=args.font_name, font_size=args.font_size,
                             font_file=args.font_file)

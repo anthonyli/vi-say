@@ -8,7 +8,7 @@
 
 | 项目 | 默认与可选方式 | 调整位置 |
 |---|---|---|
-| 是否烧录 | 面向自媒体的有旁白产品宣传片默认交可直接看见的烧录字幕及 SRT；其他路线按用途选择 | 当次明确要求优先，或 `render_captions.py --mode burn/sidecar` |
+| 是否烧录 | 面向自媒体的有旁白产品宣传片默认交可直接看见的烧录字幕及 SRT；其他路线按用途选择 | 当次明确要求优先，或 `render_captions.py --mode burn/sidecar/srt-only` |
 | 字体和大小 | 清晰中文、短句、最多两行 | Remotion 字体／字幕组件；后处理的 `--font-name/--font-size/--font-file` |
 | 位置和底框 | 不遮挡主体与操作 | 对应渲染器布局或 `render_captions.py`，不是通用 JSON 样式字段 |
 | 强调 | 小龙中文口播对核心短语做高亮；其他路线按任务选择 | 本期字幕绘制组件，或 Remotion `captions[].tokens` 的真实词边界与 `highlight` |
@@ -53,7 +53,8 @@ python scripts/align_captions.py --alignment work/task/asr.json --cues work/task
 ## 渲染与检查
 
 - Remotion 时间轴可直接使用 `captions`；旧信息层的 token 拼接必须保留完整字幕文本。参数见 [Remotion](../tools/remotion.md)。默认小龙编译入口不会自己生成字幕，需要接入 `align_captions.py` 的输出；有声成片缺字幕时，渲染前检查会拦下。
-- 后处理：`python scripts/render_captions.py --video VIDEO.mp4 --captions CAPTIONS.json --output SUBTITLED.mp4 --srt CAPTIONS.srt --mode burn`。`sidecar` 保留原视频，单独交 SRT。输出使用新路径。
+- 只交独立字幕时运行 `python scripts/render_captions.py --mode srt-only --captions CAPTIONS.json --srt CAPTIONS.srt`。用户要求沿用原文标点时加 `--keep-punctuation`。输入形如 `{"captions":[{"start":0,"end":1,"text":"外面是-5°C。"}]}`，时间单位为秒。已给出准确区间时直接使用。
+- 烧录字幕用 `python scripts/render_captions.py --video VIDEO.mp4 --captions CAPTIONS.json --output SUBTITLED.mp4 --srt CAPTIONS.srt --mode burn`。需要原片副本和配套 SRT 时改用 `sidecar`。输出使用新路径。
 - 后处理字幕版式以 1920×1080 设计，其他比例需检查并适配安全区，不默认保证通用排版。它不裁切、缩放或补边，也不改变音轨。
 - 看最长字幕、所有接点、首尾及关键操作处；普通字幕约 10–22 个中文字，最多两行。改稿、换声音或改剪辑后重新对齐并复核。
 
