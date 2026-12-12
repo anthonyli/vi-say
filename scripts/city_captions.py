@@ -44,7 +44,7 @@ def export(document, output, audio=None, terms=()):
     if duration is not None and cues[-1]['end'] > duration + .001:
         raise ValueError('字幕时间超出所选 WAV，请核对声音版本')
     english = [{'start': c['start'], 'end': c['end'], 'text': c['en']} for c in cues]
-    files = {'中英双语字幕.srt': srt_text(cues), '英文字幕.srt': srt_text(english)}
+    files = {'中英双语字幕.srt': srt_text(cues), '英文字幕.srt': srt_text(english, language="en")}
     if terms:
         if duration is None:
             raise ValueError('--term 需要 --audio 指向本版 WAV')

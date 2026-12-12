@@ -11,6 +11,7 @@ import subprocess
 import wave
 from PIL import Image, ImageDraw, ImageFont
 from audio_timing import ffmpeg
+from render_captions import caption_terms, display_cues, wrap_caption
 
 PRESETS = {'16:9': (1920, 1080), '4:3': (1440, 1080), '3:4': (1080, 1440)}
 
@@ -36,7 +37,8 @@ def main():
         duration = w.getnframes() / w.getframerate()
     font = ImageFont.truetype(str(root / doc['font']), int(doc.get('font_size', min(width, height) * .034)))
     shots = doc['shots']
-    captions = doc.get('captions', [])
+    defaults = {key: doc.get(key, []) for key in ('keywords', 'protectedTerms')}
+    captions = display_cues({**defaults, **cue} for cue in doc.get('captions', []))
     cursor = 0
     images = []
     for shot in shots:
@@ -53,6 +55,10 @@ def main():
     for cue in captions:
         if cue['start'] < previous_end - .01 or not cue['start'] < cue['end'] <= duration + .05:
             raise ValueError('Invalid or overlapping caption timestamps.')
+        cue['text'] = wrap_caption(cue['text'], caption_terms(cue), width * .88, font.getlength)
+        lines = cue['text'].split('\n')
+        if len(lines) > 2 or any(font.getlength(line) > width * .88 for line in lines):
+            raise ValueError('Caption exceeds two lines; split it using word timestamps.')
         previous_end = cue['end']
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -77,14 +83,7 @@ def main():
             cue = next((c for c in captions if c['start'] <= t < c['end']), None)
             if cue:
                 draw = ImageDraw.Draw(image)
-                # Word/character wrapping keeps Chinese captions within a 90% safe width.
-                lines = ['']
-                for char in cue['text']:
-                    if draw.textlength(lines[-1] + char, font=font) > width*.88:
-                        lines.append('')
-                    lines[-1] += char
-                if len(lines) > 2:
-                    raise ValueError('Caption exceeds two lines; split it using word timestamps.')
+                lines = cue['text'].split('\n')
                 line_h = int(font.size * 1.45)
                 y = height*.945 - len(lines)*line_h
                 for line in lines:

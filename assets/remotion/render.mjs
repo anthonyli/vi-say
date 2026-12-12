@@ -12,7 +12,7 @@ import {loadRuntime} from './runtime.mjs';
 import {resolveCartoonTransitions,transitionPlan} from './cartoon-motion.mjs';
 import {GL_TRANSITIONS} from './gl-transitions.mjs';
 import {createRequire} from 'node:module';
-import {captionText} from './effects/captions.mjs';
+import {cueText} from './effects/captions.mjs';
 import {inspectAudioReview, audioRenderDecision} from './audio-review.mjs';
 import {versionPreview} from './version-preview.mjs';
 import {mapPodcastAssets, podcastCaptionOptions, podcastStillPoints, validatePodcast} from './podcast-contract.mjs';
@@ -47,14 +47,14 @@ export function validate(doc) {
   for (const cue of doc.captions) {
     interval(cue);
     if (cue.start < lastEnd || !hasText(cue.text)) fail('Captions must be ordered, non-overlapping and nonempty');
-    if (!hasText(captionText(cue.text, doc.podcast ? podcastCaptionOptions : doc.modules?.captions))) {
+    for (const key of ['keywords', 'keywordsEn', 'protectedTerms']) {
+      if (cue[key] !== undefined && !(Array.isArray(cue[key]) && cue[key].every(hasText))) fail(`Caption ${key} must be a list of terms`);
+    }
+    if (!hasText(cueText(cue, doc.podcast ? podcastCaptionOptions : doc.modules?.captions))) {
       fail('Caption display text is empty after punctuation cleanup');
     }
     if (doc.modules?.captions?.bilingual && !hasText(cue.en)) fail('Bilingual captions require an English translation in cue.en');
     if (cue.en !== undefined && !hasText(cue.en)) fail('Caption en must be nonempty text');
-    for (const key of ['keywords', 'keywordsEn']) {
-      if (cue[key] !== undefined && !(Array.isArray(cue[key]) && cue[key].every(hasText))) fail(`Caption ${key} must be a list of terms`);
-    }
     if (cue.text.split('\n').length > 2 || [...cue.text].length > 44) fail('Split long captions into at most two short lines');
     lastEnd = cue.end;
     if (cue.tokens) {
@@ -246,7 +246,7 @@ async function main() {
       pixelFormat: 'yuv420p', colorSpace: 'bt709', imageFormat: 'png', audioBitrate: '192k', crf: 18, sampleRate: 48000,
       outputLocation: target, overwrite: false, concurrency: 2, browserExecutable,chromiumOptions});
     const captionOptions = doc.podcast ? podcastCaptionOptions : doc.modules?.captions;
-    await fs.writeFile(subtitle, doc.captions.map((c,i) => `${i+1}\n${stamp(c.start)} --> ${stamp(c.end)}\n${[captionText(c.text,captionOptions), captionOptions?.bilingual !== false && c.en].filter(Boolean).join('\n')}\n`).join('\n'), {flag: 'wx'});
+    await fs.writeFile(subtitle, doc.captions.map((c,i) => `${i+1}\n${stamp(c.start)} --> ${stamp(c.end)}\n${[cueText(c,captionOptions), captionOptions?.bilingual !== false && c.en].filter(Boolean).join('\n')}\n`).join('\n'), {flag: 'wx'});
     if (audioReview.required) await fs.writeFile(target.slice(0, -4) + '.audio-review.json', JSON.stringify({
       schema_version: 1, output: target, video_sha256: createHash('sha256').update(await fs.readFile(target)).digest('hex'),
       audio_sha256: audioReview.audioSha256, ...audioDecision, review: audioReview,

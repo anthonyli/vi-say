@@ -25,6 +25,37 @@ class CaptionTests(unittest.TestCase):
         self.srt = self.root/'new.srt'
         self.cues = [{'start': 0.5, 'end': 2.25, 'text': '这是字幕。'}]
 
+    def test_default_display_across_ass_and_srt(self):
+        cue = dict(start=0, end=1, text='到了，武汉！', en="We're in 武汉, aren't we?")
+        for output in (captions.srt_text([cue]), captions.ass_text([cue])):
+            self.assertIn('到了 武汉', output)
+            self.assertIn(cue['en'], output)
+        self.assertEqual(cue['text'], '到了，武汉！')
+        self.assertEqual(captions.display_text('试试，Node.js 3.5%！'), '试试 Node.js 3.5%')
+        self.assertEqual(captions.display_text("It's ready, isn't it?"), "It's ready, isn't it?")
+
+    def test_same_values_and_names_as_remotion(self):
+        fixture = Path(__file__).resolve().parents[2] / 'assets/remotion/tests/caption-cases.json'
+        for row in json.loads(fixture.read_text()):
+            expected = row.pop('expected')
+            cue = dict(start=0, end=1, **row)
+            with self.subTest(text=cue['text']):
+                self.assertIn(expected, captions.srt_text([cue]))
+                # ASS places each line in its own Dialogue event.
+                ass = captions.ass_text([cue])
+                for line in expected.split('\n'):
+                    self.assertIn(line, ass)
+
+    def test_monolingual_wrap_preserves_numbers_and_protected_phrases(self):
+        for text, term in [('根据统计这两年的增幅是3.5%具体还要看城市情况', '3.5%'),
+                           ('接下来我们用这个示例演示Open Source的实际用法', 'Open Source')]:
+            cue = dict(start=0, end=1, text=text)
+            rows = captions.validate_captions({'captions': [cue], 'keywords': ['Open Source']})
+            self.assertEqual(len(rows[0]['text'].splitlines()), 2)
+            self.assertEqual(rows[0]['text'].replace('\n', ''), text)
+            self.assertIn(term, captions.srt_text(rows))
+            self.assertIn(term, captions.ass_text(rows))
+
     def test_timestamp_rounding_and_hour_carry(self):
         self.assertEqual(captions.timestamp(3599.9995), '01:00:00,000')
         self.assertEqual(captions.timestamp(61.234), '00:01:01,234')

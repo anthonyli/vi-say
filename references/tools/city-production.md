@@ -83,6 +83,8 @@ python scripts/production.py city-review 本期.json --output-dir 本期/前审
 
 路径相对于声明它的 JSON。字幕项含 `start/end/text/en`，分镜引用的字幕另加 `id`。时间用最终旁白的对齐秒数，完整片须附 `audio_sha256` 核对 WAV 并填写 `terms`。可选 `required_mentions` 核对最终中文字幕中的必讲名称，`terms` 生成逐句试听索引，两者均支持跨条匹配。名称出现后仍须核对讲述内容。
 
+城市片画内字幕以暖金色标出关键词，沿用白字、描边与透明背景。中文默认匹配本期城名、站名和 `terms`。可在对齐字幕文档或单条字幕设置 `keywords` 和 `keywordsEn` 指定中英文词组；单条优先，空数组可关闭该行高亮。
+
 实拍视频按原速播放、使用本期旁白。照片支持 `fit: "cover"` 缓推或 `"contain"` 保留全图。照片接点默认柔和叠化或柔边擦入；连续的原视频可按内容接剪，视频换章可从共享 GL 目录选择。用 `transition` 指定 `cut`、`dissolve`、`door`、`converge`、`slide`、`radial`、`wipe`、`flip` 或[共享目录](gl-transitions.md)中的任一种 `gl:名称`。GL 接点在制作机用前后镜头预渲成短片，随本地 HTML 分发；无需在观众设备上运行 shader。字幕、城名步骤与出处独立绘制。`label` 保留地点、年份及必要示意说明。
 
 在一个章节的首镜可写 `section` 标明章节名，属于学校或企业产品补充的镜头可分别标为 `supplement: "school"`、`"product"`。播放器使用的实际时间会汇入 `镜头节奏.json`，可查看各章起止、连续补充片段和各类补充用时。选题人据此判断详略，各期按自己的内容取舍。

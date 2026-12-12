@@ -7,7 +7,6 @@ import {ComicCaptions} from '../comic-captions';
 export function HighlightCaption({text, cue = {text}, options = {}}) {
   return <ComicCaptions caption={cue} options={{
     ...options,
-    stripPunctuation: options.stripPunctuation ?? false,
     bilingual: options.bilingual ?? Boolean(cue.en),
   }}/>;
 }

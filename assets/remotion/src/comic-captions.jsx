@@ -13,7 +13,7 @@ export function ComicCaptions({caption, options = {}}) {
     textShadow: '0 0 14px #eab55420', background: options.highlightBackground,
   };
   function line(text, keywords, stripPunctuation = false) {
-    return captionSegments(text, {stripPunctuation, keywords, protectedTerms: options.protectedTerms})
+    return captionSegments(text, {stripPunctuation, keywords, protectedTerms: caption.protectedTerms ?? options.protectedTerms})
       .map((part, i) => <span key={i} style={part.highlight ? highlight : undefined}>{part.text}</span>);
   }
   return <div style={{position:'absolute', bottom:options.bottom ?? 70, left:'13.5%', right:'13.5%',

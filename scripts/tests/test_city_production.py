@@ -10,7 +10,7 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'scripts'))
-from city_production import build_review, map_config, pacing, supplement
+from city_production import build_review, check_english_sentences, map_config, pacing, supplement
 
 
 class CityStory(unittest.TestCase):
@@ -27,6 +27,14 @@ class CityStory(unittest.TestCase):
         p = self.base/name
         p.write_text(json.dumps(value, ensure_ascii=False))
         return p
+
+    def test_full_english_checks_sentences_across_cues(self):
+        rows = [dict(en='Which city'), dict(en='shall we visit next')]
+        with self.assertRaisesRegex(ValueError, '英文字幕缺少句末标点'):
+            check_english_sentences({}, rows)
+        rows[1]['en'] += '?'
+        check_english_sentences({}, rows)
+        check_english_sentences(dict(scope='excerpt'), [dict(en='City streets')])
 
     def test_add_only_in_place_and_noop(self):
         rows = [dict(kind=kind, after='老街。', text=text, source='史料')

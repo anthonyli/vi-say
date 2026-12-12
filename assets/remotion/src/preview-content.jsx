@@ -6,7 +6,7 @@ import {RecordedComic, recordedMetadata} from './recorded-comic';
 import {previewShaderUnavailableReason} from './gl-transition';
 import {sceneTransitionSettings} from '../cartoon-motion.mjs';
 import {isGLTransition} from '../gl-transitions.mjs';
-import {captionText} from '../effects/captions.mjs';
+import {cueText} from '../effects/captions.mjs';
 import {podcastCaptionOptions} from '../podcast-contract.mjs';
 
 function usesShader(doc, isRecorded) {
@@ -21,7 +21,7 @@ export default function previewContent({props, recorded}) {
     : props.podcast ? podcastCaptionOptions : props.modules?.captions;
   const captions = props.captions?.map(cue => ({
     ...cue,
-    text: captionText(cue.text, {...options, keywords: cue.keywords ?? options?.keywords}),
+    text: cueText(cue, options),
   }));
   return {
     component: recorded ? RecordedComic : MotionVideo,

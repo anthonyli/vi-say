@@ -13,7 +13,7 @@ import wave
 
 from city_captions import export as export_captions
 from city_editorial import check_forbidden_mentions, check_opening_invitation, script_coverage, story_review
-from render_captions import finite, validate_captions
+from render_captions import display_cues, finite, validate_captions
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,11 +33,21 @@ def cue_ids(rows):
     return ids
 
 
+def check_english_sentences(plan, rows):
+    """A full narration needs sentence endings, including when a sentence spans cues."""
+    if plan.get('scope', 'full') != 'full':
+        return
+    translations = [row['en'].strip() for row in rows if isinstance(row.get('en'), str) and row['en'].strip()]
+    if translations and not any(re.search(r"""[.?!…][’”"')\]]*$""", text) for text in translations):
+        raise ValueError('整篇城市片英文字幕缺少句末标点，请按完整英文句意核对译稿后再生成。')
+
+
 def check_city_script(plan_file, draft_file):
     rows = read_json(draft_file)['captions']
     if not rows or any(not isinstance(c.get('text'), str) or not c['text'].strip() for c in rows):
         raise ValueError('配音前需要有 id/text 的口播句子')
     plan, ids = read_json(plan_file), cue_ids(rows)
+    check_english_sentences(plan, rows)
     coverage = script_coverage(plan, rows, ids)
     shots = plan.get('shots', [])
     boundary = shots[1].get('cue') if len(shots) > 1 else None
@@ -251,6 +261,7 @@ def build_review(plan_file, output):
         if math.ceil(interval['start'] * fps) >= math.ceil(interval['end'] * fps):
             raise ValueError(f"时间段内没有可显示的帧：{interval['start']}–{interval['end']} 秒")
     reveals, credits, report = story_review(plan, captions, indices, shots, audio, duration, aligned.get('characters'))
+    check_english_sentences(plan, captions)
     if report['scope'] == 'full' and (not aligned.get('audio_sha256') or not plan.get('terms')):
         raise ValueError('完整城市片须绑定最终 WAV 的 audio_sha256，并用 terms 登记整句试听的专名')
     # Reserve stronger changes for chapter boundaries. Preserve explicit choices.
@@ -367,7 +378,15 @@ def build_review(plan_file, output):
         if re.match(r'^\s*[【\[]?(口播提示|导演提示|画面提示|待补图|待配图)(?:[：:】\]]|$)', label):
             raise ValueError(f'制作提示请移出口播画面：{label}')
     check_forbidden_mentions(plan, labels)
-    doc = dict(reveals=reveals, credits=credits, title=plan['title'], fps=fps, duration=duration, shots=shots, captions=captions, map=config)
+    doc = dict(reveals=reveals, credits=credits, title=plan['title'], fps=fps, duration=duration, shots=shots, captions=display_cues(captions), map=config)
+    # Set visual defaults after preparing display text so highlighting cannot change subtitles.
+    if 'keywords' not in aligned:
+        names = [config['series'][-1]['name'], *plan.get('terms', [])]
+        if model:
+            names.extend(stop.get('shortLabel') or stop['label'] for stop in model['stops'])
+        for raw, cue in zip(aligned['captions'], doc['captions']):
+            if 'keywords' not in raw:
+                cue['keywords'] = [name for name in dict.fromkeys(names) if name and name in cue['text']]
     if plan.get('district_atlas'):
         from city_motion import district_atlas
         doc['districtAtlas'] = district_atlas(plan['district_atlas'], config['districts'], cue_starts, base, assets)

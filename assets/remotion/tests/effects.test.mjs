@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {validate} from '../render.mjs';
 import {actorPose,trackPose,sampleBotMotion,flowState,routePoint,actionAt,counterValue,pop} from '../effects/motion.mjs';
 import {characterPose} from '../cartoon-motion.mjs';
-import {captionText,captionSegments,captionAtTime,firstCaptionFrame} from '../effects/captions.mjs';
+import {captionText,captionTokens,captionSegments,captionAtTime,firstCaptionFrame,cueText} from '../effects/captions.mjs';
 
 test('subtitle navigation picks the first displayable frame or disables the cue', () => {
   const captions = [
@@ -126,4 +127,25 @@ test('bilingual captions require a translation while legacy Chinese-only timelin
   delete doc.captions[0].en;
   doc.modules.captions.bilingual = false;
   validate(doc);
+});
+
+test('default subtitle display cleans Chinese and preserves English and timed highlights',()=>{
+  const cue = {text:'试试，Node.js 3.5%！',tokens:[
+    {text:'试试，',start:0,end:1},{text:'Node.',start:1,end:2},{text:'js 3.5%！',start:2,end:3}
+  ]};
+  const parts=captionTokens(cue,{});
+  assert.equal(parts.map(t=>t.text).join(''), '试试 Node.js 3.5%');
+  assert.deepEqual(parts.map(t=>[t.start,t.end]), [[0,1],[1,2],[2,3]]);
+  assert.equal(captionText("It's ready, isn't it?"), "It's ready, isn't it?");
+  assert.equal(captionText('In 武汉, too?', {stripPunctuation:false}), 'In 武汉, too?');
+});
+
+test('navigation, SRT, timed and highlighted captions preserve the same values and names', () => {
+  const rows = JSON.parse(readFileSync(new URL('./caption-cases.json', import.meta.url), 'utf8'));
+  for (const cue of rows) {
+    assert.equal(cueText(cue), cue.expected);
+    assert.equal(captionSegments(cue.text, cue).map(t => t.text).join(''), cue.expected);
+    const tokens = [...cue.text].map((text, start) => ({text, start, end: start + 1}));
+    assert.equal(captionTokens({...cue, tokens}).map(t => t.text).join(''), cue.expected);
+  }
 });

@@ -1,0 +1,10 @@
+[
+  {"text":"气温是-5°C。","expected":"气温是-5°C"},
+  {"text":"本周增长-3.5%，上周增长2.8%。","keywords":["3.5","2.8"],"expected":"本周增长-3.5% 上周增长2.8%"},
+  {"text":"增长，3.5%。","keywords":["增长 3.5"],"expected":"增长 3.5%"},
+  {"text":"覆盖率９９．５％，误差为－０．１‰。","expected":"覆盖率９９．５％ 误差为－０．１‰"},
+  {"text":"使用Node.js、C#和.NET。","keywords":["Node","C#"],"protectedTerms":[".NET"],"expected":"使用Node.js C#和.NET"},
+  {"text":"从12:30到13:15，约1,500米。","keywords":["30"],"expected":"从12:30到13:15 约1,500米"},
+  {"text":"It's ready, isn't it?","expected":"It's ready, isn't it?"},
+  {"text":"好，\n我们走。","expected":"好\n我们走"}
+]

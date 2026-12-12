@@ -88,6 +88,32 @@ def timestamp(seconds, *, ass=False):
             f'{hours:02d}:{minutes:02d}:{whole:02d},{fraction:03d}')
 
 
+# Match numbers, names and author-supplied terms independently on the original
+# line. A keyword may cover only part of a number or name, e.g. "3.5" in -3.5%.
+def protected_spans(text, terms):
+    patterns = [r'[-+−－]?\d+(?:[.．/,:：–-]\d+)*(?:[%％‰℃]|°[CF])?',
+                r"[A-Za-z0-9]+(?:[.'’_-][A-Za-z0-9]+)*#?"]
+    if terms:
+        patterns.append('|'.join(map(re.escape, sorted(set(terms), key=len, reverse=True))))
+    for pattern in patterns:
+        for match in re.finditer(pattern, text, re.I):
+            yield match.span()
+
+
+def caption_terms(cue):
+    return [*cue.get('keywords', ()), *cue.get('protectedTerms', ())]
+
+
+def wrap_caption(text, terms, max_width=22, measure=len):
+    """Keep authored line breaks, or balance two lines without cutting a protected span."""
+    if '\n' in text or measure(text) <= max_width:
+        return text
+    blocked = {i for start, end in protected_spans(text, terms) for i in range(start + 1, end)}
+    choices = (i for i in range(1, len(text)) if i not in blocked and text[:i].strip() and text[i:].strip())
+    split = min(choices, key=lambda i: max(measure(text[:i]), measure(text[i:])), default=None)
+    return text if split is None else text[:split] + '\n' + text[split:]
+
+
 def validate_captions(document):
     if not isinstance(document, dict) or not isinstance(document.get('captions'), list) or not document['captions']:
         raise ValueError('Expected a nonempty captions array')
@@ -118,25 +144,22 @@ def validate_captions(document):
         lines = value.split('\n')
         if len(lines) > 2 or any(not line.strip() for line in lines) or len(value.replace('\n', '')) > 44:
             raise ValueError('Use at most two nonempty lines and 44 characters')
+        normalized = {'start': start, 'end': end, 'text': value}
+        for key in ('keywords', 'keywordsEn', 'protectedTerms'):
+            words = cue.get(key, document.get(key, []))
+            if not isinstance(words, list) or any(not isinstance(w, str) or not w.strip() for w in words):
+                raise ValueError(f'{key} must be a list of nonempty strings')
+            if words or (bilingual and key != 'protectedTerms'):
+                normalized[key] = words
         if bilingual:
             english = cue.get('en')
             if (len(lines) != 1 or not isinstance(english, str) or not english.strip()
                     or any(ord(char) < 32 for char in english)):
                 raise ValueError('Bilingual captions need one Chinese line and one English line per cue')
-            normalized = {'start': start, 'end': end, 'text': value, 'en': english}
-            for key in ('keywords', 'keywordsEn'):
-                words = cue.get(key, document.get(key, []))
-                if not isinstance(words, list) or any(not isinstance(w, str) or not w.strip() for w in words):
-                    raise ValueError(f'{key} must be a list of nonempty strings')
-                normalized[key] = words
-            result.append(normalized)
-            previous_end = end
-            continue
-        # Keep all authored characters. Automatic wrap is layout, not ASR repair.
-        if len(lines) == 1 and len(value) > 22:
-            split = min(22, max(1, len(value) // 2))
-            lines = [value[:split], value[split:]]
-        result.append({'start': start, 'end': end, 'text': '\n'.join(lines)})
+            normalized['en'] = english
+        else:
+            normalized['text'] = wrap_caption(value, caption_terms(normalized))
+        result.append(normalized)
         previous_end = end
     return result
 
@@ -148,7 +171,30 @@ def ass_escape(value):
     return value.replace('\n', r'\N')
 
 
-def srt_text(captions):
+def display_text(text, keywords=()):
+    """Clean the primary subtitle line while preserving English-only tracks and meaningful symbols."""
+    if re.search('[A-Za-z]', text) and not re.search(r'[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af，。！？；、：]', text):
+        return text
+    keep = {i for start, end in protected_spans(text, keywords) for i in range(start, end)}
+    cleaned = ''.join(' ' if i not in keep and unicodedata.category(c).startswith('P') else c
+                      for i, c in enumerate(text))
+    cleaned = re.sub(r'[^\S\n]+', ' ', cleaned)
+    return re.sub(r' ?\n ?', '\n', cleaned).strip()
+
+
+def display_cues(cues):
+    rows = []
+    for cue in cues:
+        text = display_text(cue['text'], caption_terms(cue))
+        if not text:
+            raise ValueError('字幕去掉标点后不能为空')
+        rows.append(dict(cue, text=text))
+    return rows
+
+
+def srt_text(captions, *, language=None):
+    if language != "en":
+        captions = display_cues(captions)
     entries = []
     for i, cue in enumerate(captions, 1):
         text = cue['text'] + ('\n' + cue['en'] if 'en' in cue else '')
@@ -213,7 +259,7 @@ def ass_text(captions, font_name='PingFang SC', font_size=40, font_file=None):
         raise ValueError('Font name must be plain text without ASS delimiters')
     if isinstance(font_size, bool) or not isinstance(font_size, int) or not 20 <= font_size <= 48:
         raise ValueError('Font size must be an integer from 20 to 48')
-    captions = validate_captions({'captions': captions})
+    captions = display_cues(validate_captions({'captions': captions}))
     header = ('[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n'
               'WrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n'
               'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, '

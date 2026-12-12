@@ -2,7 +2,7 @@
 import React, {useLayoutEffect, useRef} from 'react';
 import {AbsoluteFill, Freeze, Html5Audio, Html5Video, Img, OffthreadVideo, Sequence,
   staticFile, useCurrentFrame, useRemotionEnvironment} from 'remotion';
-import {captionAtTime} from '../remotion/effects/captions.mjs';
+import {captionAtTime, captionSegments} from '../remotion/effects/captions.mjs';
 import {transitionStyle} from '../remotion/cartoon-motion.mjs';
 import {glTransitionPreset} from '../remotion/gl-transitions.mjs';
 import GLScenePair from '../remotion/src/gl-transition.jsx';
@@ -140,6 +140,12 @@ function FullPhoto({shot, prior, time, rendering}) {
   </AbsoluteFill>;
 }
 
+function captionLine(text, keywords) {
+  return captionSegments(text, {keywords, stripPunctuation:false}).map((part, i) =>
+    part.highlight ? <span key={i} data-city-keyword="" style={{color:'#ffe18c'}}>{part.text}</span> : part.text
+  );
+}
+
 function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals=[], credits, imagesOnly=false}) {
   const frame = useCurrentFrame(), time = frame/fps;
   const {isRendering} = useRemotionEnvironment();
@@ -189,8 +195,8 @@ function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals
     </div>}
     {!imagesOnly && cue && <div data-caption="" style={{position:'absolute',left:48,right:48,bottom:28,textAlign:'center',
       paintOrder:'stroke fill',WebkitTextStroke:'2.6px #142020',textShadow:shadow,fontWeight:650}}>
-      <div lang="zh-CN" style={{fontSize:33,lineHeight:1.35}}>{cue.text}</div>
-      <div lang="en" style={{fontSize:24,lineHeight:1.25}}>{cue.en}</div>
+      <div lang="zh-CN" style={{fontSize:33,lineHeight:1.35}}>{captionLine(cue.text, cue.keywords)}</div>
+      <div lang="en" style={{fontSize:24,lineHeight:1.25}}>{captionLine(cue.en, cue.keywordsEn)}</div>
     </div>}
     {showCredits && (credits.cards ? <FilmCredits credits={credits} time={time} rendering={isRendering}/> :
       <AbsoluteFill data-city-credits="" style={{justifyContent:'center',padding:'0 90px',boxSizing:'border-box'}}>

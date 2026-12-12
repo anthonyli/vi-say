@@ -9,7 +9,7 @@ import {CartoonScenes} from './cartoon';
 import {HighlightCaption} from './effects/highlight-caption';
 import {PodcastHighlights} from './podcast';
 import {podcastCaptionOptions} from '../podcast-contract.mjs';
-import {captionAtTime} from '../effects/captions.mjs';
+import {captionAtTime, captionTokens, cueText} from '../effects/captions.mjs';
 
 const sizes = {'16:9': [1920, 1080], '4:3': [1440, 1080], '3:4': [1080, 1440]};
 const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'};
@@ -340,14 +340,14 @@ function Captions({captions, accent,options={}}) {
         fontSize: width < 1500 ? 34 : 40, fontWeight: 600, lineHeight: 1.5,
         whiteSpace: 'pre-wrap', letterSpacing: '-.01em'}}>
         {cue.tokens
-          ? cue.tokens.map((token, i) =>
+          ? captionTokens(cue, options).map((token, i) =>
               <span key={i} style={{
                 color: token.highlight && token.start <= time && time < token.end
                   ? accent : undefined,
                 background: token.highlight && token.start <= time && time < token.end
                   ? `${accent}33` : undefined,
                 borderRadius: 4}}>{token.text}</span>)
-          : cue.text}
+          : cueText(cue, options)}
         {options.bilingual !== false && cue.en && <span lang="en" style={{display:'block',fontSize:26,lineHeight:1.3}}>{cue.en}</span>}
       </span>
     </div>
