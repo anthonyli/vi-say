@@ -23,7 +23,7 @@
 每个镜头首尾相接，最后一个结束于音轨实际末尾。图像可淡化，音频不能按镜头切开。字幕来自 align_captions.py 的 captions；characters 只有估算逐字时间，关键动作使用实际词边界，见 [字幕节点](../stages/captions.md)。
 
 ```sh
-python scripts/render_video.py work/timeline.json --output outputs/tutorial-16x9.mp4
+python scripts/render_video.py work/timeline.json --output outputs/demo/tutorial-16x9.mp4
 ```
 
 同时输出同名 SRT。16:9 → 1920×1080，4:3 → 1440×1080，3:4 → 1080×1440。每种比例需要独立重排的图片与时间轴。竖版用上下结构，横版用左右结构，字幕避开按钮。

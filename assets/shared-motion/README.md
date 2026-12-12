@@ -3,10 +3,10 @@
 Copy this directory to a task workspace. Requires Python 3.10+, Pillow, a local CJK font and FFmpeg with libx264. No installation, downloads, model calls or network access are performed. `VIDEO_FONT_REGULAR` / `VIDEO_FONT_BOLD` may name licensed local font files; the reference adapter also discovers common macOS/Linux CJK fonts.
 
 ```sh
-python render.py examples/impeccable-v3.json outputs/preview.png --preview-at 6
-python render.py examples/impeccable-v3.json outputs/transition.mp4 --start 5 --end 8
-python render.py examples/impeccable-v3.json outputs/full.mp4 --ffmpeg /path/to/ffmpeg
-python render.py examples/flow-comparison.json outputs/flow.mp4
+python render.py examples/impeccable-v3.json outputs/demo/preview.png --preview-at 6
+python render.py examples/impeccable-v3.json outputs/demo/transition.mp4 --start 5 --end 8
+python render.py examples/impeccable-v3.json outputs/demo/full.mp4 --ffmpeg /path/to/ffmpeg
+python render.py examples/flow-comparison.json outputs/demo/flow.mp4
 ```
 
 `--fps 30` lowers temporal sampling without changing event timings. Default examples use 1920×1080 / 60 fps. Output paths must be new. `--validate-only` checks the same timeline, output, clip and optional audio constraints without encoding, but **still imports and executes the selected trusted local Python adapter**. Review adapter source before running it.

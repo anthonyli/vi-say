@@ -2,9 +2,9 @@
 
 跨场景的固定阶段见 [workflow.md](../workflow.md)，配置和新动画入口见 [extensions.md](../extensions.md)。本页维护默认小龙路线的实际命令与输入格式。
 
-建项目后先确定 [HTML 前审设置](../workflow.md#html-前审)。默认先准备脚本、声音与画面，使用 `review` 送审。用户确认当前预览后再渲染完整 MP4，并按 [海报](../stages/poster.md) 与 [发布文案](../stages/publishing-copy.md) 节点完成配套产物。
+建项目后先确定 [HTML 前审设置](../workflow.md#html-前审)。默认先准备脚本、声音与画面，使用 `review` 送审。用户确认当前预览后再渲染完整 MP4，并按 [海报](../stages/poster.md)与[发布文案](../stages/publishing-copy.md)要求完成配套产物。
 
-所有命令从技能根目录调用。运行脚本需要 Python/Pillow、Node/npm；若现有 Python 缺少依赖，可用 `uv run --with pillow --with numpy python scripts/production.py ...`。uv 会缓存环境，不给每个项目重新安装。不要修改用户系统 Python。
+示例以技能根目录为起点。安装目录与制作项目分开时，在项目根目录运行，用技能内脚本的绝对路径替换示例里的脚本路径。运行脚本需要 Python/Pillow、Node/npm；若现有 Python 缺少依赖，可用 `uv run --with pillow --with numpy python scripts/production.py ...`。uv 会缓存环境，不给每个项目重新安装。不要修改用户系统 Python。
 
 ## 项目与风格
 
@@ -105,19 +105,9 @@ python scripts/production.py render PROJECT/project.json --output-dir OUTPUT/fin
 
 ## 渲染前检查
 
-`compile`、`render` 和 `preview-html` 在生成任何帧之前，都会运行 [preflight.py](../../scripts/preflight.py)，并把结果写入输出目录的 `preflight.json`。检查项全部来自以往成片里出过的问题：
+`compile`、`render` 和 `preview-html` 在生成任何帧之前，都会运行 [preflight.py](../../scripts/preflight.py)，并把结果写入输出目录的 `preflight.json`。
 
-| 检查 | 拦下什么 |
-|---|---|
-| `captions_present` | 有声成片没有字幕 |
-| `caption_keywords` | 高亮字幕没有关键词，或关键词一条也没命中，画面上不会出现高亮 |
-| `outro_voiced` | 片尾场景的字幕没讲到留言、关注、点赞，也就是片尾没有声音 |
-| `leading_silence` / `audio_gaps` | 开头超过 1 秒才出声，或口播中间有超过 1.2 秒的静音 |
-| `caption_coverage` | 有口播的地方超过 1.5 秒没有字幕，包括最后一条字幕之后到 WAV 结束的区间 |
-| `poster_in_video` | 场景素材名带"海报/封面/poster/cover"，也就是把发布海报放进了视频 |
-| `series_theme` | 有小龙却没用 comic 主题 |
-
-无声预览里的字幕只是草稿，所以无声预览只对关键词、片尾口播和主题给出警告；海报进视频始终会被拦截。带正式 WAV 的 HTML 前审和最终渲染，上表各项都会强制拦截。确实需要例外时，在 `project.json` 写 `"preflight": {"allow": {"audio_gaps": "用户原话……"}}`，原因会记进 `preflight.json`。这一步只做机械检查，不代表画面审美或听感已经通过。
+无声预览里的字幕只是草稿，所以无声预览只对关键词、片尾口播和主题给出警告；海报进视频始终会被拦截。带正式 WAV 的 HTML 前审和最终渲染，会拦截未获豁免的检查错误。确实需要例外时，在 `project.json` 写 `"preflight": {"allow": {"audio_gaps": "用户原话……"}}`，原因会记进 `preflight.json`。这一步只做机械检查，不代表画面审美或听感已经通过。
 
 字幕时间用 `align_captions.py --cues` 从最终 WAV 的 ASR 结果生成，输出文件路径直接填进 `project.json` 的 `captions`，同时供 `cue` 词定时；用法见 [字幕节点](../stages/captions.md#取得可靠时间)。
 
@@ -169,9 +159,7 @@ node assets/remotion/render.mjs PROJECT/timeline.json OUTPUT/episode-未听审�
 
 ## 精简分发
 
-本节只在明确需要打包、安装或发布时执行；版本递增规则见仓库 `AGENTS.md`。
-
-每期发布标题、正文与话题按 [发布文案规范](../stages/publishing-copy.md) 生成，独立保存为 UTF-8 纯文本 `发布文案.txt`。最终 ZIP 中的文案须与最新修订一致。
+仅在明确需要打包、安装或发布技能时执行。普通视频交付沿用[交付清单](delivery-check.md)。
 
 `python scripts/production.py pack outputs/vi-say/vi-say.skill` 打包 `SKILL.md/LICENSE/NOTICE/references/scripts/assets`；若另有 `agents/` 配置也会一并包含。交付包放在对应项目目录中，不散放到 `outputs/` 根目录。`LICENSE` 为 Apache-2.0 全文，`NOTICE` 保留 Anthony Li 的版权与署名声明。排除测试、依赖、缓存、私有声音、模型、产物和历史审计文件。开发测试继续留在源码中。`.skill` 是 ZIP，解压后目录名为 `vi-say`，调用名为 `$vi-say`。
 

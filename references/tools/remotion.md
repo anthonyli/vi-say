@@ -25,18 +25,7 @@
 
 ## 组件约定
 
-| type | 必要内容 | 基础效果 |
-| --- | --- | --- |
-| big-title | text | 大标题弹入，用于章节和观点 |
-| keyword | text | 强调色关键词 |
-| bullet-list | text, items（1–3 项） | 要点错峰出现 |
-| number | text, value, 可选 unit | 大数字卡片，保留原始数值 |
-| quote | text, 可选 attribution | 金句卡片 |
-| comparison | text, left/right 的 title、text | 左右两栏对照 |
-| browser | text, image | 浏览器式截图卡片 |
-| code | text, code（最多 8 行） | 等宽代码卡片 |
-| diagram | text, items（1–3 项） | 简单纵向步骤箭头；复杂图另做 |
-| progress | text | 当前章节内的进度条 |
+录屏叠加卡片的输入由[渲染器](../../assets/remotion/render.mjs)校验。
 
 卡片可带 label、detail、box。图标可以放在已准备的图片中，或在任务副本引入本地图标组件；基础模板不依赖在线图标请求。以上为可运行基础组件，不等于完整的二期品牌组件库。
 
@@ -86,8 +75,8 @@
 ```sh
 mkdir -p work/task
 node "$SKILL_DIR/assets/remotion/runtime.mjs"
-node "$SKILL_DIR/assets/remotion/render.mjs" work/task/motion.json outputs/video-v1.mp4 --validate-only
-node "$SKILL_DIR/assets/remotion/render.mjs" work/task/motion.json outputs/video-v1.mp4
+node "$SKILL_DIR/assets/remotion/render.mjs" work/task/motion.json outputs/demo/video-v1.mp4 --validate-only
+node "$SKILL_DIR/assets/remotion/render.mjs" work/task/motion.json outputs/demo/video-v1.mp4
 ```
 
 渲染器验证时间、素材存在性及基础内容，输出 MP4 与同名 SRT，拒绝覆盖；素材复制到临时目录供离屏渲染，结束后清理。依赖与浏览器统一使用技能根 `.cache/remotion/` 的共用环境，规则见 [共用 Remotion](production.md#共用-remotion)。

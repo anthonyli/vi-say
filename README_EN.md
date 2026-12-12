@@ -149,7 +149,7 @@ Remotion dependencies are cached in `.cache/remotion/` by lockfile, architecture
 ## Repository structure and customization
 
 ```text
-SKILL.md                    Agent entry point, constraints, version, and license
+SKILL.md                    Task routing, delivery principles, version, and license
 LICENSE                     Full Apache-2.0 license text
 NOTICE                      Anthony Li copyright and attribution notice
 references/workflow.md      Shared workflow and scenario routing
@@ -197,9 +197,10 @@ python -m unittest discover -s scripts/tests -p 'test_*.py'
 | New or replacement transitions | `cartoon-transitions.mjs`, called through `cartoon-motion.mjs` |
 | New diagrams or scenes | The relevant JSX/Python/SVG implementation and input validation; see [extensions](references/extensions.md) |
 | Outro | `assets/production/outro.json`, retimed to the actual narration in each episode |
-| Publishing copy | [Publishing-copy stage](references/stages/publishing-copy.md) |
+| Publishing copy | [Writing from evidence and formatting the post](references/stages/publishing-copy.md) |
+| Project archiving | [File selection, verification, and recovery](references/tools/archiving.md) |
 
-All eleven workflow stages have separate Markdown files. Edit the relevant stage to change reusable guidance. New behavior outside existing parameters also requires implementation and validation; the extension guide describes where it belongs. Keep one-off choices in the current production task.
+The [workflow](references/workflow.md) links to the guidance for each stage. Edit the relevant stage to change reusable guidance. New behavior outside existing parameters also requires implementation and validation; the extension guide describes where it belongs. Keep one-off choices in the current production task.
 
 ## Current scope
 

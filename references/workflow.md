@@ -28,6 +28,8 @@
 
 在本期 work 目录简要记录：受众/语气、交付范围、开场与片尾、已认可参考的文件/版本、必须保留的内容、未解决问题及验证方式。将“参考海报”拆成字形、素材、构图、背景色、镜头与运动等维度；认可其中一项不推定全部照搬。分别记录画面参考和运动参考，避免换材质时丢掉已认可的镜头与动作。连续反馈累积更新这份约定，不让最后一句覆盖早先要求；已有决定无需重问。
 
+制作过程放在当前项目的 `work/<项目>/`，成品放在 `outputs/<项目>/` 对应版本。授权参考声和私有模型只从本项目或用户指定的位置读取。
+
 完整自媒体项目从一开始登记[交付清单](tools/delivery-check.md)。开工时列出交付范围，按 [HTML 前审设置](#html-前审) 决定何时制作海报、发布文案和发布包。
 
 ## 流程节点
@@ -54,7 +56,7 @@
 
 新制完整视频在渲染前读取前审设置。优先级依次为本次明确要求（如「这期跳过 HTML，直接出视频」）、本期 `project.json`、本机 `private/production-preferences.json`、技能默认值。两个文件使用同一个顶层字段 `html_review`，可填 `required` 或 `skip`。长期希望直接出视频时，在本机偏好文件写入 `{"html_review": "skip"}`。运行 `python scripts/production.py review-mode PROJECT/project.json` 查询生效值，显式指令可用 `--html-review required|skip` 传入。
 
-- **`required`（默认）**。先制作口播、画面、字幕和片尾，用 `production.py review` 生成浏览器预览和自查包。先查看 `self-check/` 的场景、转场与报告，修完再送审。有声项目用正式口播与对齐后的时间轴。预览确认前只登记配套交付范围。收到用户对当前版本的确认后，记录其原话、预览路径和版本，再用同一批素材与时间轴渲染完整 MP4，并制作本期所需的海报、发布文案和发布包。画面或声音改动后重新生成预览并复查变更。收到明确的平台发布授权后才执行发布。
+- **`required`（默认）**。先制作口播、画面、字幕和片尾，按所选路线生成预览。默认小龙项目用 `production.py review` 并检查 `self-check/`，城市片用 [city-review](tools/city-production.md)，录屏用[对应播放器](tools/recorded-video.md)。检查场景、转场与报告，修完再送审。有声项目用正式口播与对齐后的时间轴。预览确认前只登记配套交付范围。收到用户对当前版本的确认后，记录其原话、预览路径和版本，再用同一批素材与时间轴渲染完整 MP4，并制作本期所需的海报、发布文案和发布包。画面或声音改动后重新生成预览并复查变更。收到明确的平台发布授权后才执行发布。
 - **`skip`**。沿所选路线直接制作与渲染，按节点验证音画同步、字幕和最终输出。可在内容提炼后先展示代表海报，发布文案按稳定后的内容起草。
 
 用户确认前审并要求完整发布交付时，用 [`promote-delivery`](tools/delivery-check.md#将已确认的前审转为正式发布交付) 建立正式清单，再制作和验收配套产物。用户明确要求先看海报或单独制作海报、发布文案时，按该任务范围执行。已有合适的配套素材直接复用。前审后的「生成海报和视频」可直接启动本期正式交付；在完整自媒体项目里，发布文案随成片一起交付。仅要求 HTML 或修改预览时，交付当前可播放的 HTML。
@@ -69,7 +71,7 @@ HTML 前审统一使用[公共播放器](tools/production.md#浏览器前审)。
 | 动效模块：积木、气泡、呼吸卡片、聚光灯、圈注、打字机、印章、打勾、Bot、汇聚分发、连接、聚焦与字幕 | [animation-modules.md](tools/animation-modules.md) | 接入同一小龙入口，`cue` 词定时；16:9 |
 | 产品面板汇聚、节点拖放、关系图与报告生成 | [business-effects.md](tools/business-effects.md) | 六类效果与八种新转场；支持无角色 studio 预设 |
 | 其他可执行复用能力 | [reuse-map.md](tools/reuse-map.md) | 已有脚本与当前自动化边界 |
-| 按项目归档交付产物 | [archiving.md](tools/archiving.md) | `production.py archive`：清单、哈希去重、交付包重建、校验后清理；不写单期临时脚本 |
+| 按项目归档交付产物 | [归档操作](tools/archiving.md) | `production.py archive`：清单、哈希去重、交付包重建、校验后清理；不写单期临时脚本 |
 | 原声同步剪辑 | [recorded-video.md](tools/recorded-video.md) | 脚本按单源 EDL 执行，多源先整理母版 |
 | 本地合成 | [local-tts.md](tools/local-tts.md) | MLX／CPU，依赖、模型和声音另备 |
 | 实录信息层 | [remotion.md](tools/remotion.md) | overlays，16:9／4:3／3:4 |

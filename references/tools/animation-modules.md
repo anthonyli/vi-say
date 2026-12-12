@@ -44,30 +44,9 @@ python scripts/production.py render work/effects-demo/project.json --output-dir 
 
 保留 `hero/steps/demo/cta`，新增 `kind: "stage"` 用于自由编排效果。每场的 `effects` 是数组；数组顺序参与叠放，Bot 在独立持久层绘制，避免跨场同时出现两份。
 
-通用字段：`type` 必填；`id` 为对象身份；`at/endAt` 为**场内秒数**；`enter` 可选 `fade/rise/pop/none`，`enterSeconds` 控制入场时长。`exit` 可选 `fade/shrink/collapse/fly/none`，表示讲完以后怎么收起，需要写 `endAt`，`exitSeconds` 默认 0.35；`breathe: true` 让效果停稳后轻微呼吸。Bot 不接收 exit/breathe，focus 不接收任何入场或出场字段。`focus` 使用事件自身的 0.35 秒过渡，不接收这两个入场字段。`position: [x,y]`、`box: [x,y,width,height]` 均为画布像素；`color` 为六位十六进制色值。下列字段是各模块实际支持的输入，完整可运行组合见 [effects.json](../../assets/production/examples/effects.json)。
+通用字段：`type` 必填；`id` 为对象身份；`at/endAt` 为**场内秒数**；`enter` 可选 `fade/rise/pop/none`，`enterSeconds` 控制入场时长。`exit` 可选 `fade/shrink/collapse/fly/none`，表示讲完以后怎么收起，需要写 `endAt`，`exitSeconds` 默认 0.35；`breathe: true` 让效果停稳后轻微呼吸。Bot 不接收 exit/breathe，focus 不接收任何入场或出场字段。`focus` 使用事件自身的 0.35 秒过渡，不接收这两个入场字段。`position: [x,y]`、`box: [x,y,width,height]` 均为画布像素；`color` 为六位十六进制色值。
 
-| type | 内容与关键字段 | 实际效果 |
-|---|---|---|
-| `bot` | `id, variant, position`；可选 `size, action, phase, actions, keyframes, compression, travelSeconds, arc, angle, label` | 五种造型、眨眼转眼、探头、弹跳、挤压、碰撞、工作、庆祝、旋转、跨场迁移 |
-| `platform` | `position`；可选 `width,label` | 玻璃椭圆台座、前后高光与投影 |
-| `card` | `position,title`；可选 `width,label,status,detail,rows,angle,keyframes,changes` | 玻璃卡片、弹出/移入、连续迁移、状态更新 |
-| `paths` | `paths` 为 SVG 路径数组；可选 `speed` | 流动虚线与底部柔光连线 |
-| `connection` | `position`；可选 `label,waiting,complete,seconds,scale` | 插头接近、接合与完成反馈 |
-| `flow` | `box,sources,summary,targets` 与三个阶段的触发时间 | 多份输入汇聚、形成摘要、分发到目标 |
-| `route` | `points` 为 2–6 个坐标；可选 `labels,label,seconds,loop` | 同一内容对象沿多段路径传递 |
-| `focus` | `events`；仅用于 `demo` 场景 | 截图或视频的高亮区域、聚焦标签、平移与轻微缩放 |
-| `pointer` | `points: [{at,position,click}]`；可选 `jump` | 连续或分时跳转的指针、点击反馈 |
-| `counter` | `box,value`；可选 `from,prefix,suffix,label,seconds` | 数字增长与停稳，数值来自项目 |
-| `tag` | `position,text` | 胶囊标签与状态点 |
-| `text` | `position,text`；可选 `fontSize,weight` | 标题文字入场，可组合缩放弹出 |
-| `list` | `box,items: [{at,text,detail,color}]` | 按触发时间亮起的条目与完成勾选 |
-| `bubble` / `burst` / `brick` | 见 [漫画积木风](../styles/comic-bricks.md#主入口comic-主题) | 对话气泡弹出、爆炸贴纸、积木下落压扁 |
-| `cue-cards` | `box, items: [{at,title,detail,icon,color}]`（1–6 条，间隔至少 0.6 秒）；可选 `mode: focus/stack` | **呼吸卡片**：`focus` 每条一张大卡片，弹出后呼吸，下一条出现时飞进底栏缩成"✓ 标签"；`stack` 为手风琴，旧条目折叠、当前条目展开 |
-| `spotlight` | `events: [{at,region:[x,y,w,h],label}]`；可选 `dim` | 压暗画面，只留带呼吸虚线框的区域，按事件平滑移动到下一处 |
-| `sketch` | `region`；可选 `shape: ellipse/box/underline, label, seconds` | 手绘圈注一笔画出，画完弹出标签 |
-| `typewriter` | `position, text`；可选 `width, prompt, fontSize, seconds` | 输入框逐字打出，带闪烁光标，默认每秒 16 字 |
-| `stamp` | `position, text`（不超过 6 字）；可选 `size, angle` | 印章砸下并震动 |
-| `checklist` | `box, items: [{at,text}]` | 方框弹出，勾号一笔画出 |
+模块名和可用字段由 `python scripts/production.py catalog --json` 的 `effects` 返回。可运行的场景见[模块示例](../../assets/production/examples/effects.json)。
 
 ### 跟着口播出现：用词代替秒数
 

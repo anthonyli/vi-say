@@ -46,11 +46,11 @@
 
 ```sh
 # 在复制后的 shared-motion 目录执行；输出必须使用新文件名。
-python render.py examples/impeccable-v3.json outputs/state.png --preview-at 6
-python render.py examples/impeccable-v3.json outputs/junction.mp4 --start 5 --end 8
-python render.py examples/impeccable-v3.json outputs/visual.mp4
-python render.py episode.json outputs/voiced.mp4 --audio ../voice/narration.wav --validate-only
-python render.py episode.json outputs/voiced.mp4 --audio ../voice/narration.wav
+python render.py examples/impeccable-v3.json outputs/demo/state.png --preview-at 6
+python render.py examples/impeccable-v3.json outputs/demo/junction.mp4 --start 5 --end 8
+python render.py examples/impeccable-v3.json outputs/demo/visual.mp4
+python render.py episode.json outputs/demo/voiced.mp4 --audio ../voice/narration.wav --validate-only
+python render.py episode.json outputs/demo/voiced.mp4 --audio ../voice/narration.wav
 ```
 
 `--audio` 接收完整连续 PCM WAV，实测长度必须与完整场景总长相差不超过一帧；不自动倍速、补静音或硬塞时间。`--start`／`--end` 用于明确截取片段；`--fps 30` 只减少采样帧率，不改变动作时序。无音轨时输出无声视觉样片，无烧录口播字幕。
@@ -79,8 +79,8 @@ python render.py episode.json outputs/voiced.mp4 --audio ../voice/narration.wav
 
 ```sh
 python <skill-dir>/scripts/render_captions.py \
-  --video outputs/clean.mp4 --captions work/captions.json \
-  --output outputs/subtitled.mp4 --srt outputs/subtitled.srt
+  --video outputs/demo/clean.mp4 --captions work/captions.json \
+  --output outputs/demo/subtitled.mp4 --srt outputs/subtitled.srt
 ```
 
 字幕文件沿用 `{"captions":[{"start":0,"end":1,"text":"示例"}]}`，时间以最终音轨秒数为准。此后处理直接覆盖全幅画面，不缩放、裁切或补边，音轨直接复制。场景本身需给字幕留安全区；不能为了字幕缩小整个画面而产生左右和底部粗边。

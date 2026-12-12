@@ -24,13 +24,7 @@
 
 **凡使用真实截图的场景必须给出可见来源**：用 `sourceLabel` 或 `eyebrow` 标注“官方示例 · 2026.10.07”“官网截图”等出处；示意界面明确标“示意”。顶部 `eyebrow` 兼作持久来源栏的章节标签（品牌／日期／出处），让每个画面都能回答“这是谁的说法”。
 
-| kind | 内容字段 | 实际画面变化 |
-| --- | --- | --- |
-| `hero` | `focus`；可选 `lead`；`image` 与 `items` 二选一。items 为 1–3 个 `{label, detail?, at}` | 放大核心概念，补充图片或依次出现的解释项 |
-| `compare` | `before`、`after`、`revealAt`（大于 0）。每侧 `{label,title?,text?,image 或 items}`，items 为 1–5 个短字符串 | 先建立前态，再出现后态与连接，支持真实前后截图 |
-| `flow` | `nodes`、`edges`；可选 `levels` | 节点按各自时间出现，连线按指定方向绘制 |
-| `bars` | `items`、`unit`、`sourceLabel`；可选 `maxValue`、`note` | 每条长度按真实数值与共同尺度增长 |
-| `demo` | `states` | 同一内容窗依次呈现不同字段或截图，并可显示高亮和指针 |
+各场景的可用字段与时序由[场景校验器](../../assets/remotion/editorial-contract.mjs)检查。
 
 ### flow
 
@@ -68,13 +62,13 @@ fields 为 1–5 个 `{label,value,changed?}`，value 为字符串。changed 为
 node "$SKILL_DIR/assets/remotion/examples/prepare.mjs" work/task/previews
 
 # 检查结构、时间和本地素材，输出启发式风险报告。
-node "$SKILL_DIR/assets/remotion/render.mjs" work/task/previews/meeting/motion.json outputs/meeting-preview.mp4 --audit-only
+node "$SKILL_DIR/assets/remotion/render.mjs" work/task/previews/meeting/motion.json outputs/demo/meeting-preview.mp4 --audit-only
 
 # 导出关键变化及稳定帧；目录必须是新目录，不生成 MP4。
-node "$SKILL_DIR/assets/remotion/render.mjs" work/task/previews/meeting/motion.json outputs/meeting-preview.mp4 --stills work/task/stills-meeting
+node "$SKILL_DIR/assets/remotion/render.mjs" work/task/previews/meeting/motion.json outputs/demo/meeting-preview.mp4 --stills work/task/stills-meeting
 
 # 实渲；输出名必须尚不存在。
-node "$SKILL_DIR/assets/remotion/render.mjs" work/task/previews/meeting/motion.json outputs/meeting-preview.mp4
+node "$SKILL_DIR/assets/remotion/render.mjs" work/task/previews/meeting/motion.json outputs/demo/meeting-preview.mp4
 ```
 
 `--audit-only` 在结构或素材失败时返回非零状态；成功报告 `qualityAssessed: false`。警告包括长时间缺少变化、重复构图/素材、文字比较、示意界面和数据来源等。逐项结合实际内容处理；合理的稳定阅读或数学比较无需为了消除警告而添加动作。

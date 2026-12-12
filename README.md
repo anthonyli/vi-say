@@ -161,7 +161,7 @@ Remotion 依赖按锁文件、系统架构和 Node 主版本缓存在 `.cache/re
 ## 代码组织与扩展
 
 ```text
-SKILL.md                    Agent 入口、场景选择与必要约束
+SKILL.md                    任务分流、交付原则、版本与许可
 LICENSE                     Apache-2.0 许可证全文
 NOTICE                      Anthony Li 版权与署名声明
 README_EN.md                英文安装、使用与扩展说明
@@ -212,9 +212,10 @@ python -m unittest discover -s scripts/tests -p 'test_*.py'
 | 新增／替换转场 | `cartoon-transitions.mjs`，统一由 `cartoon-motion.mjs` 调用 |
 | 新图解或场景 | 对应 JSX／Python／SVG 实现及其输入校验，见扩展说明 |
 | 互动片尾 | `assets/production/outro.json`，每期重新绑定实际口播词时间 |
-| 发布文案 | [publishing-copy.md](references/stages/publishing-copy.md) |
+| 发布文案 | [写作依据与发布稿格式](references/stages/publishing-copy.md) |
+| 项目归档 | [保留范围、执行与恢复](references/tools/archiving.md) |
 
-每个流程节点都有独立 Markdown，默认偏好在对应节点维护。想换自己的选题角度看 [内容](references/stages/content.md)，换口播写法看 [脚本](references/stages/script.md)，换叙事与镜头组织看 [分镜](references/stages/storyboard.md)，换语言和音色看 [声音](references/stages/voice.md)，换流程图与画面表现看 [图解](references/stages/visuals.md)，改动画看 [动画](references/stages/animation.md)，改收尾看 [片尾](references/stages/outro.md)。完整的十一节点索引见 [workflow.md](references/workflow.md)。
+各阶段的默认偏好在对应文档维护。想换自己的选题角度看 [内容](references/stages/content.md)，换口播写法看 [脚本](references/stages/script.md)，换叙事与镜头组织看 [分镜](references/stages/storyboard.md)，换语言和音色看 [声音](references/stages/voice.md)，换流程图与画面表现看 [图解](references/stages/visuals.md)，改动画看 [动画](references/stages/animation.md)，改收尾看 [片尾](references/stages/outro.md)。完整的十一节点索引见 [workflow.md](references/workflow.md)。
 
 单期偏好保存在本期任务记录；要改变所有后续默认行为时再修改公共节点文档。描述偏好只需改文档，超出现有参数的效果还要修改对应配置或代码，接入规则见扩展说明。
 
