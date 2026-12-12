@@ -71,14 +71,19 @@ def guide_issues(root):
                         targets.add(path.resolve())
 
     # An installed skill has neither the repository README nor AGENTS.md as a route.
-    reached, pending = set(), [(root / 'SKILL.md').resolve()]
+    entry = (root / 'SKILL.md').resolve()
+    direct = links.get(entry, set())
+    reached, pending = set(), [entry]
     while pending:
         guide = pending.pop()
         if guide not in reached:
             reached.add(guide)
             pending.extend(links.get(guide, ()))
     for guide in sorted((root / 'references').rglob('*.md')):
-        if guide.resolve() not in reached:
+        path = guide.resolve()
+        if guide.parent == root / 'references/routes' and path not in direct:
+            yield f"{guide}: route must be linked directly from SKILL.md"
+        elif path not in reached:
             yield f"{guide}: unreachable from SKILL.md"
 
 

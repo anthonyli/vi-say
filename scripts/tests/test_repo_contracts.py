@@ -25,13 +25,31 @@ python scripts/production.py archive run b.json
     def test_skill_navigation_needs_a_path_from_the_entry_even_when_guides_link_each_other(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            refs = root / 'references'
-            refs.mkdir()
-            (refs / 'workflow.md').write_text('[stage](stage.md#body)')
-            (refs / 'stage.md').write_text('[back](workflow.md)')
+            common = root / 'references/common'
+            common.mkdir(parents=True)
+            (common / 'workflow.md').write_text('[stage](stage.md#body)')
+            (common / 'stage.md').write_text('[back](workflow.md)')
             (root / 'SKILL.md').write_text('---\nname: example\n---\n')
             self.assertEqual(len(list(issues(root))), 2)
-            (root / 'SKILL.md').write_text('[start](references/workflow.md)')
+            (root / 'SKILL.md').write_text('[start](references/common/workflow.md)')
+            self.assertEqual(list(issues(root)), [])
+
+    def test_routes_need_direct_entry_links_but_common_guides_can_be_reached_via_routes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            routes = root / 'references/routes'
+            common = root / 'references/common'
+            routes.mkdir(parents=True)
+            common.mkdir()
+            (routes / 'first.md').write_text('[other](second.md)')
+            (routes / 'second.md').write_text('[workflow](../common/workflow.md)')
+            (common / 'workflow.md').write_text('[voice](voice.md)')
+            (common / 'voice.md').touch()
+            entry = root / 'SKILL.md'
+            entry.write_text('[one](references/routes/first.md)')
+            self.assertEqual(list(issues(root)), [
+                f"{routes / 'second.md'}: route must be linked directly from SKILL.md"])
+            entry.write_text('[one](references/routes/first.md) [two](references/routes/second.md#start)')
             self.assertEqual(list(issues(root)), [])
 
     def test_cli_examples_join_continuations_and_ignore_comments(self):
