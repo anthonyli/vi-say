@@ -6,7 +6,7 @@
 
 从 `assets/acceptance/delivery.template.json` 复制到 `work/<项目>/delivery.json`。完整自媒体有旁白项目默认交付 video、audio、script、captions、poster_16x9、poster_4x3、poster_3x4、publishing_copy、delivery_note。先列范围，文件完成后填写实际路径和 SHA256。只有用户明确不需要或任务本就不适用时才填 omissions 的 reason 与 basis；不能因尚未做完而省略。已有授权和偏好直接沿用，不新增一次审批。
 
-复用已确认海报时填写旧版文件的真实路径与哈希，不为凑齐清单再次生图。不同角色可以引用同一文件，例如已要求的口播与发布稿合集；但 Agent 必须核实实际包含各项内容，检查器不能读懂语义。最终回复同时提供视频和配套入口，不能只贴 MP4 后等用户追问。跨版本引用在交付说明列清楚；需要独立下载包时再把这些真实文件收齐打包，不能只打包 JSON 或失效链接。
+复用已确认海报时填写旧版文件的真实路径与哈希，不为凑齐清单再次生图。旧清单允许合集时，核实文件实际包含各项内容。新制中文发布稿单独交付。最终回复同时提供视频和配套入口，不能只贴 MP4 后等用户追问。跨版本引用在交付说明列清楚；需要独立下载包时再把这些真实文件收齐打包，不能只打包 JSON 或失效链接。
 
 ## 开场与片尾的文本漏项
 
@@ -49,7 +49,7 @@ python scripts/production.py check-delivery work/episode/delivery.json \
 
 漫画完整录屏使用 `recorded_story`（相对清单的时间轴路径）接入 `check_recorded_story.py`，交付检查同时核对封面、字幕高亮输入、完整原片覆盖和实际WAV内部长静音。不能以仅文件齐全代替这些检查；本检查仍不认证视听质量。
 
-发布海报（poster_16x9/poster_4x3/poster_3x4）与视频片头（可选intro_frame）分开登记。片头截图不能冒充三比例海报，海报生成也不授权改视频。新制发布文案使用独立的 `发布文案.txt`，按 [发布文案节点](../stages/publishing-copy.md) 交付。
+发布海报（poster_16x9/poster_4x3/poster_3x4）与视频片头（可选intro_frame）分开登记。片头截图不能冒充三比例海报，海报生成也不授权改视频。[交付模板](../../assets/acceptance/delivery.template.json)和 `promote-delivery` 新建或补齐的发布稿使用 `titled-zh-text`，按[发布文案示例](../stages/publishing-copy.md#交付格式)保存为独立的 `发布文案.txt`。复用已有旧稿时保留原格式。
 
 ## 局部修订的可执行保护
 

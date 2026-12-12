@@ -32,6 +32,58 @@ class Delivery(unittest.TestCase):
             self.doc['artifacts'][role]['generation']={'method':'imagegen','prompt':binding(prompt),'references':[binding(ref)]}
     def run_check(self):
         self.manifest.write_text(json.dumps(self.doc));return check(self.manifest)
+
+    def test_publishing_guide_example_passes_real_delivery_template(self):
+        root = Path(__file__).resolve().parents[2]
+        guide = (root / 'references/stages/publishing-copy.md').read_text(encoding='utf-8')
+        sample = guide.split('```text\n', 1)[1].split('\n```', 1)[0]
+        path = self.root / '发布文案.txt'
+        path.write_text(sample, encoding='utf-8')
+        self.bind('publishing_copy', path)
+        template = json.loads((root / 'assets/acceptance/delivery.template.json').read_text())
+        self.doc['artifacts']['publishing_copy']['format'] = template['artifacts']['publishing_copy']['format']
+        self.assertTrue(self.run_check()['complete'])
+
+    def test_new_titled_copy_validates_structure_without_changing_legacy_handoffs(self):
+        path = self.root / '发布文案.txt'
+        for content, valid in [('河上有桥，为什么还留着渡口？', False), ('标题：渡口\n正文', False),
+                               ('标题：   \n\n正文', False), ('标题：渡口\n\n桥下还有渡船。', True)]:
+            with self.subTest(content=content):
+                path.write_text(content, encoding='utf-8')
+                self.bind('publishing_copy', path)
+                self.assertTrue(self.run_check()['complete'])
+                self.doc['artifacts']['publishing_copy']['format'] = 'titled-zh-text'
+                self.assertEqual(self.run_check()['complete'], valid)
+
+    def test_preview_promotion_checks_new_copy_but_reuses_existing_legacy_copy(self):
+        template = Path(__file__).resolve().parents[2] / 'assets/acceptance/delivery.template.json'
+        expected = json.loads(template.read_text())['artifacts']['publishing_copy']
+        path = self.root / '发布文案.txt'
+        path.write_text('旧稿没有标题')
+        self.bind('publishing_copy', path)
+        legacy = self.doc['artifacts']['publishing_copy']
+        for case, binding in [('new', None), ('pending', {'path': '', 'sha256': ''}),
+                              ('replace', legacy), ('reuse', legacy)]:
+            with self.subTest(case=case):
+                artifacts = {'preview': self.doc['artifacts']['script']}
+                if binding is not None:
+                    artifacts['publishing_copy'] = binding
+                self.manifest.write_text(json.dumps({'schema_version': 1, 'profile': 'html_preview',
+                                                     'artifacts': artifacts}))
+                release = self.root / f'{case}.json'
+                create(self.manifest, release, ['publishing_copy'] if case == 'replace' else [],
+                       '确认前审，生成正式交付', promote=True)
+                doc = json.loads(release.read_text())
+                copy = doc['artifacts']['publishing_copy']
+                if case != 'reuse':
+                    self.assertEqual(copy, expected)
+                    copy.update(legacy)
+                doc['artifacts'].update({role: item for role, item in self.doc['artifacts'].items()
+                                         if role != 'publishing_copy'})
+                release.write_text(json.dumps(doc))
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main([str(release), '--handoff']), 0 if case == 'reuse' else 1)
+
     def test_complete_is_not_quality_approval(self):
         r=self.run_check();self.assertTrue(r['complete']);self.assertFalse(r['quality_assessed'])
     def test_handoff_lists_publishable_files_only_after_complete_check(self):

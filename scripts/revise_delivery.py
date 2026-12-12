@@ -20,7 +20,7 @@ def release_roles(doc):
 
 
 def create(baseline, output, roles, request, *, promote=False):
-    from check_delivery import check, SELF_MEDIA
+    from check_delivery import check, SELF_MEDIA, PUBLISHING_COPY_FORMAT
     baseline, output = Path(baseline).resolve(), Path(output).resolve()
     if not request.strip() or (not roles and not promote):
         raise ValueError('Specify the actual request and changed roles')
@@ -60,6 +60,9 @@ def create(baseline, output, roles, request, *, promote=False):
         for role in dict.fromkeys([*new['required'], *sorted(roles)]):
             if role not in new['omissions'] and (role in roles or role not in new['artifacts']):
                 new['artifacts'][role] = {'path': '', 'sha256': ''}
+        publishing_copy = new['artifacts']['publishing_copy']
+        if not publishing_copy.get('path'):
+            publishing_copy['format'] = PUBLISHING_COPY_FORMAT
     new['revision'] = {'baseline': str(baseline), 'sha256': digest(baseline),
                        'changed_roles': sorted(roles), 'request': request}
     if promote:

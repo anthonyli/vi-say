@@ -15,6 +15,7 @@ from path_safety import same_path
 
 SELF_MEDIA = ('video', 'audio', 'script', 'captions', 'poster_16x9',
               'poster_4x3', 'poster_3x4', 'publishing_copy', 'delivery_note')
+PUBLISHING_COPY_FORMAT = 'titled-zh-text'
 RATIOS = {'poster_16x9': 16/9, 'poster_4x3': 4/3, 'poster_3x4': 3/4}
 HANDOFF_LABELS = {
     'video': '成片', 'publishing_copy': '发布文案', 'poster_16x9': '16:9 海报',
@@ -86,6 +87,16 @@ def check(manifest, *, report_path=None):
         digest = h.hexdigest()
         if item.get('sha256') != digest:
             errors.append(f'{role}: SHA256 missing or changed')
+        if role == 'publishing_copy' and item.get('format') == PUBLISHING_COPY_FORMAT:
+            if path.name != '发布文案.txt':
+                errors.append('publishing_copy: expected 发布文案.txt')
+            try:
+                lines = path.read_text(encoding='utf-8-sig').splitlines()
+            except UnicodeDecodeError:
+                lines = []
+            if (len(lines) < 3 or not lines[0].startswith('标题：') or not lines[0][3:].strip()
+                    or lines[1].strip() or not any(line.strip() for line in lines[2:])):
+                errors.append('publishing_copy: expected UTF-8 text with 标题：<title>, blank line and body')
         if role in RATIOS:
             generation = item.get('generation', {})
             if versioned_city and profile == 'self_media_narrated':

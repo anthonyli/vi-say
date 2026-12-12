@@ -13,7 +13,7 @@
 | 海报风格 | [海报节点](stages/poster.md)、参考图、`style.json.poster` | 选择代码排字且需新布局时 |
 | 语言、参考声音 | 制作项目的私有声音配置、`local_voice.py --language` | 新增推理后端时；语言效果仍须实际短测 |
 | 统一片尾 | `assets/production/outro.json` | 新图标或新的互动布局时 |
-| 发布口吻 | [发布文案](stages/publishing-copy.md) | 通常无需改代码 |
+| 发布口吻 | 当期作者素材与发布请求 | 通常无需改代码 |
 | 积木、气泡、呼吸卡片、聚光灯、圈注、打字机、印章、打勾、Bot、连接、汇聚分发、路径、聚焦 | 项目 `modules` 和场景 `effects`，见 [动画模块接口](tools/animation-modules.md) | 已实现模块直接选择；新类型同时扩展 contract、motion、漫画与玻璃两种外观、目录样例和测试 |
 | GL shader 与原有转场 | [GL 转场](tools/gl-transitions.md) 的 `transition/transitionSeconds/transitionParams` | 30 种 GL 已接入统一合成与自动轮换；新 shader 核实元数据、参数和样片后加入目录 |
 
