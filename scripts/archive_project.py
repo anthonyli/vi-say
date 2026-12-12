@@ -31,6 +31,34 @@ KINDS = {
 }
 RESOURCES = {'.ttf', '.otf', '.woff', '.woff2', '.safetensors', '.onnx', '.rnnn'}
 RESERVED = {'README.md', 'SHA256SUMS.txt'}
+PLAN_SCHEMA = 4
+
+
+def manifest_schema():
+    """Describe manifest structure; filesystem and content invariants are checked by plan."""
+    text = {'type': 'string', 'minLength': 1}
+    def array(items):
+        return {'type': 'array', 'items': items}
+
+    def fields(properties, required):
+        return {'type': 'object', 'properties': properties, 'required': required,
+                'additionalProperties': False}
+
+    mapping = {'source': text, 'to': text, 'member': text}
+    properties = {
+        'schema': {'enum': [1, 2]}, 'project': text,
+        'date': {'type': 'string', 'pattern': r'^(日期待核对|[0-9]{4}-[0-9]{2}-[0-9]{2})$'},
+        'summary': text, 'sources': array(text),
+        'files': array(fields({**mapping, 'kind': {'enum': sorted(KINDS)}}, ['source', 'to', 'kind'])),
+        'resources': array(fields(mapping, ['source', 'to'])), 'discard': array(text),
+        'packages': array(fields({'to': text, 'files': array(text)}, ['to', 'files'])),
+        '_inventory': {'type': 'object'}, 'no_prompt_reason': {'type': 'string'},
+        'approval': fields({'source': text, 'quote': text,
+                            'sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}},
+                           ['source', 'quote', 'sha256'])
+    }
+    return {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+            **fields(properties, ['schema', 'project', 'date', 'summary', 'sources', 'files'])}
 
 
 def require(condition, message):
@@ -92,8 +120,7 @@ def inventory(root, sources, *, missing=False):
 
 def validate_spec(root, spec):
     require(isinstance(spec, dict) and spec.get('schema') in (1, 2), 'Expected archive schema 1 or 2')
-    unknown = set(spec) - {'schema', 'project', 'date', 'summary', 'sources', 'files',
-                           'resources', 'discard', 'packages', '_inventory', 'no_prompt_reason'}
+    unknown = set(spec) - manifest_schema()['properties'].keys()
     require(not unknown, f'Unknown archive fields: {sorted(unknown)}')
     require(len(relative(spec['project']).parts) == 1, 'project must be one directory name')
     day = spec['date']
@@ -111,12 +138,14 @@ def validate_spec(root, spec):
     require(isinstance(spec.get('files'), list) and spec['files'], 'Select at least one deliverable')
     for name in ['resources', 'discard', 'packages']:
         require(isinstance(spec.get(name, []), list), f'{name} must be an array')
-    for pattern in spec.get('discard', []):
+    for index, pattern in enumerate(spec.get('discard', [])):
+        require(isinstance(pattern, str),
+                f'discard[{index}] must be a relative path or glob string, e.g. "work/demo/check.log"')
         relative(pattern)
         require(any(pattern.startswith(source + '/') for source in sources), 'Discard patterns must stay within a selected source')
     destinations = []
     for row in spec['files'] + spec.get('resources', []):
-        require(isinstance(row, dict) and not (set(row) - {'source', 'member', 'to', 'kind'}), 'Unknown file mapping field')
+        require(isinstance(row, dict) and not (set(row) - {'source', 'member', 'to', 'kind'}), 'Unknown file mapping field; see archive schema for source, to, kind and ZIP member')
         require(any(row['source'].startswith(s + '/') for s in sources), 'File sources must be inside the inventoried projects')
         local(root, row['source'])
         target = relative(row['to'])
@@ -245,7 +274,7 @@ def check_archive_prompts(root, spec, snapshot):
         check_generation_inputs(root, snapshot, digests)
 
 
-def make_plan(root, spec, *, allow_existing=False):
+def make_plan(root, spec, *, allow_existing=False, plan_schema=PLAN_SCHEMA):
     root = Path(root).resolve()
     destination = validate_spec(root, spec)
     require(allow_existing or not destination.exists(), f'Archive already exists; never overwrite: {destination}')
@@ -291,7 +320,16 @@ def make_plan(root, spec, *, allow_existing=False):
             unknown.append(name)
     require(not unknown, f'Unclassified files; keep, preserve or explicitly discard: {unknown[:20]}')
     clean_spec = {k: v for k, v in spec.items() if k != '_inventory'}
-    result = {'schema': 1, 'root': str(root), 'spec': clean_spec, 'snapshot': snapshot,
+    if 'approval' in spec:
+        approval = spec['approval']
+        require(isinstance(approval, dict) and set(approval) == {'source', 'quote', 'sha256'}
+                and isinstance(approval['quote'], str) and approval['quote'].strip(),
+                'approval needs the exact quote, source video and its confirmed SHA-256')
+        require(any(row['kind'] == 'video' and 'member' not in row and row['source'] == approval['source']
+                    for row in spec['files']), 'Select the approved video in files')
+        require(snapshot[approval['source']]['sha256'] == approval['sha256'],
+                'Approved video hash differs from the file being archived')
+    result = {'schema': plan_schema, 'root': str(root), 'spec': clean_spec, 'snapshot': snapshot,
               'files': files, 'resources': resources, 'aliases': aliases, 'discarded': discarded}
     result['plan_id'] = plan_id(result)
     return result
@@ -353,25 +391,33 @@ def write_new(path, text, staging):
             temp.unlink(missing_ok=True)
 
 
-def build_package(folder, package, aliases, staging):
+def build_package(folder, package, aliases, staging, plan_schema=PLAN_SCHEMA):
     names = list(dict.fromkeys(aliases.get(n, n) for n in package['files']))
+    readme = ('# 交付文件\n\n' + ''.join(f'- `{name}`\n' for name in names)).encode('utf-8')
     target = local(folder, package['to'])
     target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists():
+    existing = target.exists()
+    if not existing:
         with tempfile.NamedTemporaryFile(dir=staging, delete=False) as out:
             temp = Path(out.name)
         try:
             with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED) as archive:
                 for name in names:
                     archive.write(local(folder, name), name)
-                archive.write(folder/'README.md', 'README.md')
+                archive.writestr('README.md', readme)
             os.link(temp, target)
         finally:
             temp.unlink(missing_ok=True)
     with zipfile.ZipFile(target) as archive:
         require(set(archive.namelist()) == set(names + ['README.md'])
                 and len(archive.namelist()) == len(names) + 1, 'ZIP contains unexpected or repeated members')
-        for name in names + ['README.md']:
+        # Only an interrupted older plan may already have packaged the local index.
+        with archive.open('README.md') as stream:
+            actual = fingerprint(stream)
+        require(actual == {'size': len(readme), 'sha256': hashlib.sha256(readme).hexdigest()}
+                or (existing and plan_schema < 3 and actual == file_info(folder/'README.md')),
+                'ZIP verification failed: README.md')
+        for name in names:
             with archive.open(name) as stream:
                 require(fingerprint(stream) == file_info(local(folder, name)), f'ZIP verification failed: {name}')
 
@@ -408,7 +454,7 @@ def verify_sources(root, plan, *, partial=False):
 
 
 def validate_plan(root, plan):
-    require(plan.get('schema') == 1 and plan.get('root') == str(root), 'Plan belongs to a different project root')
+    require(plan.get('schema') in (1, 2, 3, PLAN_SCHEMA) and plan.get('root') == str(root), 'Plan belongs to a different project root')
     require(plan.get('plan_id') == plan_id(plan), 'Plan changed; edit the manifest and create a new plan')
     destination = validate_spec(root, plan['spec'])
     sources = plan['spec']['sources']
@@ -456,7 +502,7 @@ def run_plan(root, plan):
                 return {'status': 'already_complete', 'archive': str(target)}
         else:
             verify_sources(root, plan)
-            require(make_plan(root, plan['spec'], allow_existing=True) == plan, 'Plan does not match its source selection; create a fresh plan')
+            require(make_plan(root, plan['spec'], allow_existing=True, plan_schema=plan['schema']) == plan, 'Plan does not match its source selection; create a fresh plan')
             if receipt is None:
                 require(not target.exists(), 'Destination already exists; no overwrite or merge')
                 target.mkdir(parents=True, exist_ok=False)
@@ -469,14 +515,30 @@ def run_plan(root, plan):
                 copy_verified(root, row, local(root, row['to']))
             spec = plan['spec']
             index = f"# {spec['project']}\n\n{spec['summary'].strip()}\n\n归档日期：{spec['date']}\n\n"
+            if 'approval' in spec:
+                approval = spec['approval']
+                selected = next(row['to'] for row in spec['files'] if row['source'] == approval['source']
+                                and row['kind'] == 'video' and 'member' not in row)
+                name = plan['aliases'].get(selected, selected)
+                quote = approval['quote']
+                # Retried plans must reproduce the original index byte for byte.
+                # Fence multiline quotes without flattening whitespace or interpreting headings.
+                if plan['schema'] >= 4 and quote != ' '.join(quote.split()):
+                    fence = '`' * max(3, 1 + max(map(len, re.findall(r'`+', quote)), default=0))
+                    quote = f'\n\n{fence}\n{quote}\n{fence}\n'
+                index += f"用户原话：{quote}\n对应成片：`{name}` · SHA-256 `{approval['sha256']}`\n\n"
             if spec.get('no_prompt_reason'):
                 index += f"本期未使用提示词：{spec['no_prompt_reason']}\n\n"
-            index += '\n'.join(f"- `{row['to']}`" for row in plan['files']) + '\n'
+            for row in plan['files']:
+                index += f"- `{row['to']}`"
+                if plan['schema'] >= 2 and row['kind'] == 'video':
+                    index += f" · SHA-256 `{row['sha256']}`"
+                index += '\n'
             if plan['aliases']:
                 index += '\n相同内容仅保留一份：\n' + '\n'.join(f'- `{a}` → `{b}`' for a,b in plan['aliases'].items()) + '\n'
             write_new(target/'README.md', index, staging)
             for package in spec.get('packages', []):
-                build_package(target, package, plan['aliases'], staging)
+                build_package(target, package, plan['aliases'], staging, plan['schema'])
             names = [r['to'] for r in plan['files']] + ['README.md'] + [p['to'] for p in spec.get('packages', [])]
             expected = {name: file_info(local(target, name)) for name in names}
             write_new(target/'SHA256SUMS.txt', ''.join(f"{expected[n]['sha256']}  {n}\n" for n in sorted(expected)), staging)
@@ -513,8 +575,13 @@ def main(argv=None, *, prog=None):
     sub = ap.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init', help='Create a draft manifest with a read-only inventory')
     init.add_argument('project'); init.add_argument('--source', action='append')
-    init.add_argument('--date', default=datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat())
+    dates = init.add_mutually_exclusive_group()
+    dates.add_argument('--date', default=datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat())
+    dates.add_argument('--unknown-date', action='store_const', const='日期待核对', dest='date',
+                       help='Historical episode whose date cannot be verified')
     init.add_argument('--output', required=True)
+    init.add_argument('--approved-video', metavar='SOURCE', help='File that the user confirmed; pair with --approval-quote')
+    init.add_argument('--approval-quote', metavar='TEXT', help='Exact words for this version of --approved-video')
     mode = init.add_mutually_exclusive_group()
     mode.add_argument('--no-prompts-reason', help='Why this episode genuinely used no prompts')
     mode.add_argument('--legacy', action='store_true', help='Inventory a project made before prompt recording')
@@ -524,7 +591,12 @@ def main(argv=None, *, prog=None):
     run.add_argument('plan')
     verify = sub.add_parser('verify', help='Read-only verification of an existing archive')
     verify.add_argument('directory')
+    sub.add_parser('schema', help='Print the JSON Schema for a completed archive manifest')
     args = ap.parse_args(argv); root = args.root.resolve()
+    if args.command == 'schema':
+        result = manifest_schema()
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return result
     if args.command in {'init','plan'}:
         output = local(root, args.output)
         require(relative(args.output).parts[:2] == ('.cache', 'archive'), 'Drafts/plans belong in .cache/archive/, outside cleanup directories')
@@ -540,6 +612,13 @@ def main(argv=None, *, prog=None):
         # Validate scope before walking. Empty choices are intentional in a draft.
         validate_spec(root, {**draft,'summary':'draft','files':[{'source':sources[0]+'/draft.txt','to':'稿件/draft.txt','kind':'script'}]})
         draft['_inventory'] = inventory(root, sources)
+        if args.approved_video is not None or args.approval_quote is not None:
+            require(args.approved_video and args.approval_quote and args.approval_quote.strip(),
+                    'Provide both --approved-video and --approval-quote')
+            source = draft['_inventory'].get(args.approved_video, {})
+            require(source.get('kind') == 'file' and Path(args.approved_video).suffix.lower() in KINDS['video'],
+                    '--approved-video must be a video in the inventoried sources')
+            draft['approval'] = {'source':args.approved_video, 'quote':args.approval_quote, 'sha256':source['sha256']}
         draft['files'], _ = prompt_records(root, draft['_inventory'])
         for name, entry in draft['_inventory'].items():
             if name.endswith('.zip') and entry['kind'] == 'file':

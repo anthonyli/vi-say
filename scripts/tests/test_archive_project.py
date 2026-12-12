@@ -236,6 +236,108 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Plan changed'):archive.run_plan(self.root,plan)
         self.assertTrue((self.root/'outputs/demo/final.mp4').exists())
 
+    def test_schema_is_discoverable_from_the_public_entrypoint(self):
+        script = Path(archive.__file__).with_name('production.py')
+        result = subprocess.run([sys.executable, str(script), 'archive', 'schema'],
+                                check=True, text=True, capture_output=True)
+        schema = json.loads(result.stdout)
+        self.assertEqual(set(schema['required']) - self.spec.keys(), set())
+        fields = schema['properties']
+        self.assertEqual(fields['discard']['items']['type'], 'string')
+        selection = fields['files']['items']
+        self.assertEqual(set(selection['properties']['kind']['enum']), set(archive.KINDS))
+        self.assertEqual(set(selection['required']), {'source', 'kind', 'to'})
+
+    def test_index_lists_each_film_hash_even_without_a_structured_approval(self):
+        self.put('outputs/demo/cut.mp4', b'other cut')
+        self.spec['files'].append({'source':'outputs/demo/cut.mp4','kind':'video','to':'video/cut.mp4'})
+        plan = self.plan()
+        archive.run_plan(self.root, plan)
+        index = (self.destination() / 'README.md').read_text()
+        for row in plan['files']:
+            if row['kind'] == 'video':
+                self.assertIn(f"- `{row['to']}` · SHA-256 `{row['sha256']}`", index)
+        self.assertNotIn('用户原话', index)
+
+    def test_legacy_frozen_plan_keeps_its_original_index_and_can_retry(self):
+        plan = archive.make_plan(self.root, self.spec, plan_schema=1)
+        archive.run_plan(self.root, plan)
+        index = (self.destination() / 'README.md').read_text()
+        self.assertIn('- `video/final.mp4`\n', index)
+        self.assertNotIn('SHA-256', index)
+        self.assertEqual(archive.run_plan(self.root, plan)['status'], 'already_complete')
+
+    def test_only_older_interrupted_plans_accept_a_zip_with_the_local_index(self):
+        for version in (archive.PLAN_SCHEMA, 2):
+            with self.subTest(version=version):
+                self.spec['project'] = f'demo-{version}'
+                plan = archive.make_plan(self.root, self.spec, plan_schema=version)
+                with patch.object(archive, 'build_package', side_effect=OSError('interrupted')):
+                    with self.assertRaises(OSError):
+                        archive.run_plan(self.root, plan)
+                package = self.spec['packages'][0]
+                with zipfile.ZipFile(self.destination() / package['to'], 'w') as bundle:
+                    for name in package['files'] + ['README.md']:
+                        bundle.write(self.destination() / name, name)
+                if version == 2:
+                    self.assertEqual(archive.run_plan(self.root, plan)['status'], 'complete')
+                else:
+                    with self.assertRaisesRegex(ValueError, 'ZIP verification failed: README'):
+                        archive.run_plan(self.root, plan)
+                    self.assertTrue((self.root / 'outputs/demo/final.mp4').exists())
+
+    def test_discard_objects_identify_the_wrong_field(self):
+        self.spec['discard'] = [{'path': 'work/demo/qa/check.json', 'reason': 'inspection only'}]
+        with self.assertRaisesRegex(ValueError, r'discard\[0\].*glob string'):
+            self.plan()
+
+    def test_multiline_approval_preserves_whitespace_and_legacy_index_on_retry(self):
+        source = 'outputs/demo/final.mp4'
+        quote = '允许  发这一版。\n```\n# 先别发旧版'
+        self.spec['approval'] = {'source': source, 'quote': quote,
+                                 'sha256': archive.file_info(self.root / source)['sha256']}
+        for version in (archive.PLAN_SCHEMA, 3, 2):
+            with self.subTest(version=version):
+                self.spec['project'] = f'quote-{version}'
+                plan = archive.make_plan(self.root, self.spec, plan_schema=version)
+                with patch.object(archive, 'build_package', side_effect=OSError('interrupted')):
+                    with self.assertRaises(OSError):
+                        archive.run_plan(self.root, plan)
+                index = (self.destination() / 'README.md').read_text()
+                expected = quote if version < 4 else f'\n\n````\n{quote}\n````\n'
+                self.assertIn(f'用户原话：{expected}\n对应成片：', index)
+                # Re-enter the copying phase with an already-written index.
+                with patch.object(archive, 'build_package', side_effect=OSError('retried')):
+                    with self.assertRaisesRegex(OSError, 'retried'):
+                        archive.run_plan(self.root, plan)
+
+    def test_init_binds_user_quote_to_exact_video_and_archive_index(self):
+        script = Path(archive.__file__).with_name('production.py')
+        draft_path = '.cache/archive/draft.json'
+        command = [sys.executable, str(script), 'archive', '--root', str(self.root), 'init', 'demo',
+                   '--output', draft_path, '--unknown-date', '--approved-video', 'outputs/demo/final.mp4', '--approval-quote', '这版可以发']
+        subprocess.run(command, check=True, capture_output=True)
+        draft = json.loads((self.root / draft_path).read_text())
+        self.assertEqual(draft['date'], '日期待核对')
+        approval = draft['approval']
+        self.spec['approval'] = approval
+        original = (self.root / approval['source']).read_bytes()
+        self.put(approval['source'], b'another version')
+        with self.assertRaisesRegex(ValueError, 'Approved video hash'):
+            self.plan()
+        self.put(approval['source'], original)
+        self.spec['packages'][0]['files'] = ['copy.txt']
+        archive.run_plan(self.root, self.plan())
+        index = (self.destination() / 'README.md').read_text()
+        for expected in ('这版可以发', 'video/final.mp4', approval['sha256']):
+            self.assertIn(expected, index)
+        with zipfile.ZipFile(self.destination() / 'delivery.zip') as bundle:
+            self.assertEqual(set(bundle.namelist()), {'copy.txt', 'README.md'})
+            readme = bundle.read('README.md').decode('utf-8')
+            self.assertIn('copy.txt', readme)
+            for private in (approval['quote'], self.spec['summary'], 'video/final.mp4', approval['sha256']):
+                self.assertNotIn(private, readme)
+
     def test_unknown_historical_date_is_supported(self):
         self.spec['date']='日期待核对'
         result=archive.run_plan(self.root,self.plan())
