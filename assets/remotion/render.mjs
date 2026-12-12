@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {auditEditorial, editorialStillPoints, mapEditorialAssets, validateEditorial} from './editorial-contract.mjs';
 import {validateCartoon, mapCartoonAssets, cartoonStillPoints} from './cartoon-contract.mjs';
-import {loadRuntime} from './runtime.mjs';
+import {bundleForRender, loadRuntime} from './runtime.mjs';
 import {resolveCartoonTransitions,transitionPlan} from './cartoon-motion.mjs';
 import {GL_TRANSITIONS} from './gl-transitions.mjs';
 import {createRequire} from 'node:module';
@@ -198,7 +198,6 @@ async function main() {
     // Remotion locates downloaded Chrome relative to cwd's package.json.
     // Keep that browser in the same shared cache, not each video project.
     process.chdir(runtime.dir);
-    const {bundle} = runtime.bundler;
     const {renderMedia, renderStill, selectComposition} = runtime.renderer;
     const publicDir = path.join(tmp, 'public');
     await fs.mkdir(publicDir);
@@ -211,12 +210,9 @@ async function main() {
         if(!shader||createHash('sha256').update(shader.glsl).digest('hex')!==preset.shaderSha256)fail(`GL shader source does not match the verified catalog: ${preset.name}`);
       }
     }
-    const serveUrl = await bundle({entryPoint: path.join(root, 'src/index.jsx'), publicDir, outDir: path.join(tmp, 'bundle'),
-      rootDir: runtime.dir,
+    const serveUrl = await bundleForRender(runtime, {
+      entryPoint: path.join(root, 'src/index.jsx'), publicDir, outDir: path.join(tmp, 'bundle'),
       webpackOverride: config => ({...config,
-        // Concurrent video jobs share dependencies, not writable disk packs.
-        // The bundle itself is task-local and is removed in finally below.
-        cache:{type:'memory'},
         resolve: {...config.resolve, modules: [runtime.nodeModules, ...(config.resolve?.modules ?? ['node_modules'])]},
         resolveLoader: {...config.resolveLoader, modules: [runtime.nodeModules, ...(config.resolveLoader?.modules ?? ['node_modules'])]}})});
     // Use Remotion's pinned Headless Shell by default. Desktop Chrome can emit

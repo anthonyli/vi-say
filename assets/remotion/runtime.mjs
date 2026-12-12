@@ -76,6 +76,11 @@ export async function loadRuntime() {
   const [bundler, renderer] = await Promise.all(['@remotion/bundler', '@remotion/renderer'].map(name => import(pathToFileURL(require.resolve(name)).href)));
   return {...runtime, bundler, renderer, nodeModules: path.join(runtime.dir, 'node_modules')};
 }
+export function bundleForRender(runtime, options) {
+  // Remotion sets Webpack's final cache mode after webpackOverride runs.
+  // Keep each job's bundle local without writing packs into the shared runtime.
+  return runtime.bundler.bundle({...options, rootDir: runtime.dir, enableCaching: false});
+}
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   (process.argv.includes('--path') ? runtimeLocation().then(dir => ({dir})) : prepareRuntime())
     .then(x => console.log(JSON.stringify(x))).catch(e => {console.error(e.message); process.exitCode = 1;});

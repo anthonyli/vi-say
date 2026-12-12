@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {loadRuntime} from './runtime.mjs';
+import {bundleForRender, loadRuntime} from './runtime.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const [input, output] = process.argv.slice(2);
@@ -15,12 +15,11 @@ const runtime = await loadRuntime();
 const previous = process.cwd();
 try {
   process.chdir(runtime.dir); // Reuse the shared browser as well as shared dependencies.
-  const serveUrl = await runtime.bundler.bundle({
+  const serveUrl = await bundleForRender(runtime, {
     entryPoint: path.join(here, 'src/recorded-outro.jsx'),
     publicDir: path.join(path.dirname(props), 'public'),
     outDir: path.join(path.dirname(props), 'bundle'),
-    rootDir: runtime.dir,
-    webpackOverride: c => ({...c, cache:{type:'memory'},
+    webpackOverride: c => ({...c,
       resolve:{...c.resolve, modules:[runtime.nodeModules, ...(c.resolve?.modules ?? [])]},
       resolveLoader:{...c.resolveLoader, modules:[runtime.nodeModules, ...(c.resolveLoader?.modules ?? [])]}}),
   });

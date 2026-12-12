@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {loadRuntime} from './runtime.mjs';
+import {bundleForRender, loadRuntime} from './runtime.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export async function renderPreviewJobs(input, entry, jobs) {
@@ -40,10 +40,10 @@ export async function renderPreviewJobs(input, entry, jobs) {
     // media and version variants before bundling the offline player.
     const publicDir = path.join(temporary, 'public');
     await fs.cp(previewDir, publicDir, {recursive:true, dereference:true});
-    const serveUrl = await runtime.bundler.bundle({
+    const serveUrl = await bundleForRender(runtime, {
       entryPoint: path.join(here, 'src/preview-render-entry.jsx'),
-      publicDir, outDir: bundleDir, rootDir: runtime.dir,
-      webpackOverride: config => ({...config, cache: {type: 'memory'},
+      publicDir, outDir: bundleDir,
+      webpackOverride: config => ({...config,
         resolve: {...config.resolve, alias: {...config.resolve?.alias, 'vi-say-preview-composition': entry},
           modules: [runtime.nodeModules, ...(config.resolve?.modules ?? [])]},
         resolveLoader: {...config.resolveLoader, modules: [runtime.nodeModules, ...(config.resolveLoader?.modules ?? [])]},

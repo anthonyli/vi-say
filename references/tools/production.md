@@ -151,6 +151,8 @@ node assets/remotion/render.mjs PROJECT/timeline.json OUTPUT/episode-未听审�
 
 `node assets/remotion/runtime.mjs`：首次按锁文件安装，随后报告 `reused:true`。位置为技能根 `.cache/remotion/<锁文件+系统架构+Node主版本哈希>/`。不要移动或改写系统环境变量；可用任务专属 `NARRATED_VIDEO_CACHE` 指定其他目录。多个项目直接调用同一个技能入口，无需项目内 `npm install` 或复制 `node_modules`。并发首次安装通过目录锁协调，失败不会标记为就绪。
 
+视频、预览导出和静帧统一用 `assets/remotion/runtime.mjs` 的 `bundleForRender(runtime, options)` 打包。它在 Remotion 入口设置 `enableCaching: false`，避免每期留下 Webpack 编译缓存。每次渲染重新编译本地代码，继续复用依赖和浏览器。只清理本次任务的临时目录，保留其他任务的文件。升级后实渲短片，确认没有生成 `node_modules/.cache/webpack/` 下的编译包。
+
 默认使用 Remotion 配套固定版本的 Chrome Headless Shell，自动下载到共用依赖目录；Mac 也不自动改用系统桌面 Chrome。桌面 Chrome 在并发截帧时可能偶发整帧平铺、重复或缺字，参见 [上游问题 #9473](https://github.com/remotion-dev/remotion/issues/9473)。`REMOTION_BROWSER_EXECUTABLE` 仅在明确需要自定义浏览器时设置；遇到这类闪帧先取消该覆盖并用配套内核复核。依赖可以共用，项目输入、字幕、截图和输出各自独立。发现可用新版时自主更新：所有 Remotion 包保持同版，同步 package.json 与锁文件，最小实渲验证通过后清理没有任务引用的旧缓存。根目录 `.remotion/` 只是运行时缓存，不属于技能源码或交付；每次安装或下载后，确认没有活动下载、共用浏览器可用，再删除它。如果里面是唯一完整的新浏览器，先迁入对应版本的共用缓存并验证。
 
 ## 交付完整性

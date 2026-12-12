@@ -98,7 +98,7 @@ GL 使用 `@gl-transitions/remotion` 和官方 `gl-transitions` 的 GLSL。前�
 
 沿用一份 `package.json`、锁文件、共用 `node_modules` 和已验证浏览器。所有 `remotion/@remotion/*` 包统一为 4.0.540；兼容组合为 `@gl-transitions/remotion 1.0.0` 与 `gl-transitions 2.5.0`。不按库或视频建立环境副本。更新后验证、复用浏览器，再清理没有任务使用的旧缓存及仓库根多余 `.remotion/`。
 
-视频 bundle 使用任务临时目录并在结束后清理；Webpack 只用进程内缓存，避免并行视频争写同一磁盘缓存或积累大量构建包。
+视频打包按[共用 Remotion](production.md#共用-remotion)关闭 Webpack 缓存。临时目录随任务结束清理。
 
 GL 离屏渲染使用 WebGL 2 与 HTML-in-canvas。Mac 默认使用硬件 `angle`；其他系统默认软件 `swangle`。可设置 `VI_SAY_GL=angle` 或 `VI_SAY_GL=swangle` 显式选择，有 GPU 时优先验证硬件路径，复杂模糊或纹理 shader 的软件渲染可能很慢。两种路径共用原浏览器与依赖，不另装环境。Studio 还需上游要求的 Chrome 版本与 `canvas-draw-element` 开关；Studio 表现与离屏成片分别核对。样例通过不等于所有题材的审美验收。
 

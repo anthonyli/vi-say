@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {loadRuntime} from './runtime.mjs';
+import {bundleForRender, loadRuntime} from './runtime.mjs';
 import {versionPreview} from './version-preview.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url));
 const [input,output,...flags]=process.argv.slice(2);
@@ -39,8 +39,10 @@ const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'vi-say-recorded-'));
 const previous=process.cwd();
 try{
  process.chdir(runtime.dir);
- const serveUrl=await runtime.bundler.bundle({entryPoint:path.join(here,'src/recorded-entry.jsx'),publicDir,outDir:path.join(temporary,'bundle'),rootDir:runtime.dir,
- webpackOverride:c=>({...c,cache:{type:'memory'},resolve:{...c.resolve,modules:[runtime.nodeModules,...(c.resolve?.modules??[])]},resolveLoader:{...c.resolveLoader,modules:[runtime.nodeModules,...(c.resolveLoader?.modules??[])]}})});
+ const serveUrl=await bundleForRender(runtime, {
+   entryPoint:path.join(here,'src/recorded-entry.jsx'),publicDir,outDir:path.join(temporary,'bundle'),
+   webpackOverride:c=>({...c,resolve:{...c.resolve,modules:[runtime.nodeModules,...(c.resolve?.modules??[])]},resolveLoader:{...c.resolveLoader,modules:[runtime.nodeModules,...(c.resolveLoader?.modules??[])]}})
+ });
  const options={serveUrl,id:'RecordedComic',inputProps:props,chromiumOptions:{gl:process.env.VI_SAY_GL??(process.platform==='darwin'?'angle':'swangle')}};
  const composition=await runtime.renderer.selectComposition(options);
  await fs.mkdir(path.dirname(destination),{recursive:true});

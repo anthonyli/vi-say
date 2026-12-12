@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {loadRuntime} from './runtime.mjs';
+import {bundleForRender, loadRuntime} from './runtime.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const root=path.resolve(here,'../..');
@@ -26,9 +26,9 @@ process.chdir(runtime.dir);
 const bundleDir=await fs.mkdtemp(path.join(os.tmpdir(),'vi-say-mouth-'));
 const sha=data=>createHash('sha256').update(data).digest('hex');
 try {
-  const serveUrl=await runtime.bundler.bundle({
+  const serveUrl=await bundleForRender(runtime, {
     entryPoint:path.join(here,'src/dragon-mouth-stills.jsx'),
-    publicDir:path.join(root,'assets/production'),outDir:bundleDir,rootDir:runtime.dir,
+    publicDir:path.join(root,'assets/production'),outDir:bundleDir,
     webpackOverride:c=>({...c,resolve:{...c.resolve,modules:[runtime.nodeModules,...(c.resolve?.modules??['node_modules'])]},resolveLoader:{...c.resolveLoader,modules:[runtime.nodeModules,...(c.resolveLoader?.modules??['node_modules'])]}}),
   });
   const images=[];
