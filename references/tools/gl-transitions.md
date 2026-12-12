@@ -96,7 +96,7 @@ GL 使用 `@gl-transitions/remotion` 和官方 `gl-transitions` 的 GLSL。前�
 
 ## 共用环境与来源
 
-沿用一份 `package.json`、锁文件、共用 `node_modules` 和已验证浏览器。所有 `remotion/@remotion/*` 包统一为 4.0.540；兼容组合为 `@gl-transitions/remotion 1.0.0` 与 `gl-transitions 2.5.0`。不按库或视频建立环境副本。更新后验证、复用浏览器，再清理没有任务使用的旧缓存及仓库根多余 `.remotion/`。
+沿用一份 `package.json`、锁文件、共用 `node_modules` 和已验证浏览器。所有 `remotion/@remotion/*` 包统一为 4.0.549，兼容组合为 `@gl-transitions/remotion 1.0.0` 与 `gl-transitions 2.5.0`。不按库或视频建立环境副本。更新后验证、复用浏览器，再清理没有任务使用的旧缓存及仓库根多余 `.remotion/`。
 
 视频打包按[共用 Remotion](production.md#共用-remotion)关闭 Webpack 缓存。临时目录随任务结束清理。
 
