@@ -53,6 +53,16 @@ try {
     return labels;
   });
   assert.deepEqual(visited, ['古桥', '钟楼']);
+  if (process.argv.includes('--street')) {
+    const locator = await page.evaluate(() => ({
+      districts: [...document.querySelectorAll('[data-route-district]')].map(el => el.dataset.routeDistrict),
+      tinted: !!document.querySelector('[data-route-tint]'),
+      title: document.querySelector('[data-route-endpoints]')?.textContent,
+    }));
+    assert.deepEqual(locator.districts, ['本城']);
+    assert.equal(locator.tinted, true);
+    assert.match(locator.title, /BELL TOWER/);
+  }
 } finally {
   await browser.close({ silent: true });
 }

@@ -78,10 +78,10 @@ class CityRouteReview(unittest.TestCase):
             lon, lat = coord(40, 20)
             street = dict(image='green.png', zoom=4, x=8, y=8, tile=512, scale=12,
                           labels=[dict(label='沿途旧称', lon=lon, lat=lat)])
-            mixed = dict(spec, stops=[dict(stops[0], streetScene=True), dict(stops[1], shortLabel='旧钟')],
+            mixed = dict(spec, stops=[dict(stops[0], streetScene=True), dict(stops[1], shortLabel='旧钟', labelEn='Bell Tower')],
                          streetMap=street)
             write('route.json', mixed)
-            for term in ('旧钟', '沿途旧称'):
+            for term in ('旧钟', '沿途旧称', 'Bell Tower'):
                 write('plan.json', dict(plan, forbidden_mentions=[term]))
                 with self.assertRaisesRegex(ValueError, term):
                     build_review(planfile, root/'mixed')
@@ -96,7 +96,7 @@ class CityRouteReview(unittest.TestCase):
             preview = build_review(planfile, root/'mixed')
             self.assertTrue((preview.parent/'media/hop-0.mp4').is_file())
             self.assertFalse((preview.parent/'media/hop-1.mp4').exists())
-            subprocess.run(['node', str(ROOT/'scripts/tests/check_offline_city.mjs'), str(preview)], check=True)
+            subprocess.run(['node', str(ROOT/'scripts/tests/check_offline_city.mjs'), str(preview), '--street'], check=True)
             write('route.json', spec)
             write('plan.json', dict(plan, forbidden_mentions=['沿途旧称']))
             with self.assertRaisesRegex(ValueError, '沿途旧称'):
@@ -198,6 +198,7 @@ class CityRouteReview(unittest.TestCase):
             opening=third_props['shots'][0]
             self.assertEqual(opening['introEnd'],1.5)
             self.assertNotIn('particleColors',opening)
+            self.assertNotIn('starlight',opening)
             self.assertEqual((third/'media'/opening['introFile']).read_bytes(),Path(plan['intro_video']).read_bytes())
             brief=dict(city='本城',style={key:'blue.png' for key in ('16x9','4x3','3x4')},place=dict(name='古桥',visual='三孔桥拱',source='地方志',image='green.png'),detail=dict(name='茶碗',visual='碗口纹路',source='馆藏'))
             for key in brief['style']:

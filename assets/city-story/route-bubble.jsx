@@ -15,8 +15,8 @@ const tagStyle = {
   left: 18,
   padding: '6px 12px',
   borderRadius: 3,
-  background: '#102523c9',
-  color: '#f7f7e9',
+  background: routeInk.local.ground + 'c9',
+  color: routeInk.local.label,
   fontSize: 20,
   lineHeight: 1.27,
   letterSpacing: 0.4,
@@ -58,18 +58,18 @@ function Trail({ idx, stops }) {
         left: 38,
         width: 281,
         height: 136,
-        border: '1px solid #b9cfc0',
+        border: '1px solid ' + routeInk.local.boundary,
         borderRadius: 8,
         overflow: 'hidden',
-        background: '#244447',
-        boxShadow: '0 3px 14px #1f353844',
+        background: routeInk.local.ground,
+        boxShadow: '0 3px 14px #02091c88',
       }}
     >
       <svg
         viewBox={[left, top, width, height].join(' ')}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
       >
-        <rect width="281" height="136" fill="#284949" />
+        <rect width="281" height="136" fill={routeInk.local.water} />
         <polyline
           points={pts.map((p) => p.join(',')).join(' ')}
           fill="none"
@@ -82,7 +82,7 @@ function Trail({ idx, stops }) {
             cx={x}
             cy={y}
             r={(i === idx ? 5.2 : 3.3) * scale}
-            stroke="#e4fff7"
+            stroke={routeInk.local.label}
             strokeWidth={1.5 * scale}
             fill={i === idx ? routeInk.pin : routeInk.pastPin}
           />
@@ -93,11 +93,11 @@ function Trail({ idx, stops }) {
           position: 'absolute',
           left: tagX,
           top: tagY,
-          background: '#143d40e8',
+          background: routeInk.local.street + 'e8',
           borderRadius: 3,
           padding: '1px 5px',
           fontSize: 15,
-          color: '#d6faf0',
+          color: routeInk.local.label,
         }}
       >
         {previous}
@@ -109,9 +109,9 @@ function Trail({ idx, stops }) {
           left: 0,
           right: 0,
           padding: '3px 10px',
-          background: '#123437e6',
+          background: routeInk.local.ground + 'e6',
           fontSize: 16,
-          color: '#e5f6ed',
+          color: routeInk.local.label,
         }}
       >
         沿途足迹
@@ -143,13 +143,13 @@ function RouteCard({ walk, progress, target, street }) {
         width: 292,
         padding: '10px 14px 8px',
         borderRadius: 4,
-        background: '#16302de6',
-        color: '#f4f3e7',
+        background: routeInk.local.ground + 'e6',
+        color: routeInk.local.label,
         opacity: show,
         transform: 'translateY(' + 10 * (1 - show) + 'px)',
       }}
     >
-      <div style={{ fontSize: 16, letterSpacing: 2, color: '#b2e1d7' }}>前往 {target}</div>
+      <div style={{ fontSize: 16, letterSpacing: 2, color: routeInk.history }}>前往 {target}</div>
       <div style={{ fontSize: 24, fontWeight: 650, margin: '2px 0 6px' }}>全程约 {length}</div>
       {rows.map((row, k) => (!street || k===current) && (
         <div
@@ -161,7 +161,7 @@ function RouteCard({ walk, progress, target, street }) {
             padding: '3px 0 3px 8px',
             fontSize: 19,
             borderLeft: '3px solid ' + (k === current ? routeInk.flight : '#ffffff22'),
-            color: k === current ? routeInk.flight : k < current ? '#8fb3aa' : '#d8e6df',
+            color: k === current ? routeInk.highlight : k < current ? '#91a8d6' : routeInk.history,
             fontWeight: k === current ? 650 : 500,
           }}
         >
@@ -263,7 +263,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
       data-travel={inFlight ? 'flight' : 'landed'}
       data-bubble={visible.toFixed(2)}
     >
-      {stop.stableRoute ? <StableRoute stops={stops} index={i} progress={ease(local/flightTime)}
+      {stop.stableRoute ? <StableRoute stops={stops} index={i} progress={ease(local/flightTime)} map={map}
         src={media(stop.stableRoute.file ?? 'route-basemap.jpg',rendering)} city={map.series.at(-1).name}/> : <>
       <Img
         key={'destination-' + i}
@@ -315,7 +315,7 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
         style={{
           position: 'absolute',
           inset: 0,
-          background: 'linear-gradient(0deg,#11292bf2,rgba(15,37,37,.58) 12%,transparent 27%)',
+          background: `linear-gradient(0deg,${routeInk.local.ground}f2,${routeInk.local.ground}94 12%,transparent 27%)`,
         }}
       />
       <div
@@ -325,12 +325,12 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
           top: 26,
           padding: '6px 14px 8px',
           borderRadius: 3,
-          background: '#16302dd9',
-          color: '#f4f3e7',
+          background: routeInk.local.ground + 'd9',
+          color: routeInk.local.label,
           lineHeight: 1.15,
         }}
       >
-        <div style={{ fontSize: 16, letterSpacing: 2, color: '#b2e1d7' }}>
+        <div style={{ fontSize: 16, letterSpacing: 2, color: routeInk.history }}>
           {wide ? map.series.at(-1).name : secondary}
         </div>
         <div
@@ -354,10 +354,10 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
           <svg data-photo-leader="" width="1280" height="720" aria-hidden="true"
             style={{position:'absolute',inset:0,opacity:ease(progress/.19),pointerEvents:'none'}}>
             <g fill="none" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1" strokeDashoffset={1-leader}>
-              <path d={leaderPath} pathLength="1" stroke="#102e3a" strokeWidth="6"/>
-              <path d={leaderPath} pathLength="1" stroke="#a2efdf" strokeWidth="2.8"/>
+              <path d={leaderPath} pathLength="1" stroke={routeInk.edge} strokeWidth="6"/>
+              <path d={leaderPath} pathLength="1" stroke={routeInk.history} strokeWidth="2.8"/>
             </g>
-            <circle cx={pin.x} cy={pin.y} r="5" fill="#8fe9db" stroke="#e6fffb" strokeWidth="1.6"/>
+            <circle cx={pin.x} cy={pin.y} r="5" fill={routeInk.pin} stroke={routeInk.highlight} strokeWidth="1.6"/>
           </svg>
           <div
             style={{
@@ -367,9 +367,9 @@ export function CityRoute({ time, stops, fps, shot, prior, shots, index, renderi
               transformOrigin: `0px ${elbow.y-photoFrame.top}px`,
               transform: `translate(${tipX-photoFrame.left}px,${tipY-elbow.y}px) scale(${scale})`,
               opacity: ease((progress-.08)/.25),
-              background: '#14272a',
-              boxShadow: '0 12px 40px #17323775',
-              border: '2px solid #c5d9ce',
+              background: routeInk.local.water,
+              boxShadow: '0 12px 40px #031128a8',
+              border: '2px solid ' + routeInk.history,
               borderRadius: 9,
               overflow: 'hidden',
             }}

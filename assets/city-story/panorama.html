@@ -9,8 +9,8 @@
     }
     body {
       margin: 0;
-      background: radial-gradient(1200px 600px at 50% -10%, #142e3b, #081a26 60%);
-      color: #f1f4e8;
+      background: radial-gradient(1200px 600px at 50% -10%, #192f5c, #050d22 60%);
+      color: #f3f7ff;
       font:
         16px/1.5 'PingFang SC',
         system-ui,
@@ -36,7 +36,7 @@
       letter-spacing: 0.04em;
     }
     a {
-      color: #a2e2d8;
+      color: #bcd3ff;
     }
     .frame {
       position: relative;
@@ -48,10 +48,10 @@
     }
     .view {
       aspect-ratio: 16/9;
-      background: #112e3b;
+      background: #07122b;
       touch-action: none;
       cursor: grab;
-      color: #26413e;
+      color: #c5d9ff;
       display: grid;
       place-items: center;
     }
@@ -68,20 +68,20 @@
       left: 16px;
       top: 14px;
       padding: 6px 14px;
-      border-radius: 5px;
-      background: #102523cc;
+      border-radius: 2px;
+      background: #07122bdc;
+      border-left: 2px solid #91bbff;
       backdrop-filter: blur(6px);
       font-size: 15px;
       letter-spacing: 0.05em;
       pointer-events: none;
       transition: opacity 0.3s;
     }
-    .hud {border-radius:2px;background:#0c2430dc;border-left:2px solid #73dacc;}
-    .hud span {display:block;color:#d3e6e8;font-size:13px;letter-spacing:.04em}
-    .hud .route-key::before {content:"";display:inline-block;width:20px;height:1px;background:#b8f0df;margin-right:7px;vertical-align:middle}
+    .hud span {display:block;color:#dce9ff;font-size:13px;letter-spacing:.04em}
+    .hud .route-key::before {content:"";display:inline-block;width:20px;height:1px;background:#b8d7ff;margin-right:7px;vertical-align:middle}
     .hud b {
       font-weight: 600;
-      color: #aef3e5;
+      color: #c4dcff;
     }
     .tourbar {
       position: absolute;
@@ -97,7 +97,7 @@
       display: block;
       height: 100%;
       width: 0;
-      background: #7ff1e0;
+      background: #91bbff;
     }
     .touring .tourbar {
       opacity: 1;
@@ -112,9 +112,9 @@
     button,
     select {
       padding: 8px 15px;
-      background: #163744;
-      color: #eff8ef;
-      border: 1px solid #63847e;
+      background: #162b52;
+      color: #f3f7ff;
+      border: 1px solid #6689c6;
       border-radius: 5px;
       font: inherit;
       cursor: pointer;
@@ -124,20 +124,20 @@
     }
     button:hover,
     select:hover {
-      background: #2d5558;
+      background: #27477d;
     }
     button:active {
       transform: scale(0.97);
     }
     button.primary {
-      background: #1f8f87;
-      border-color: #7ff1e0;
+      background: #2b56ae;
+      border-color: #91bbff;
     }
     button.primary:hover {
-      background: #26a79e;
+      background: #345fba;
     }
     small {
-      color: #bfd0c8;
+      color: #b8c9e8;
     }
     .hint {
       flex-basis: 100%;
@@ -145,7 +145,7 @@
     button:focus-visible,
     select:focus-visible,
     .view:focus-visible {
-      outline: 3px solid #8af1e3;
+      outline: 3px solid #a3caff;
       outline-offset: 2px;
     }
     @media (prefers-reduced-motion: reduce) {

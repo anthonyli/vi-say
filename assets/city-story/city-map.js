@@ -1,10 +1,11 @@
 // Copyright 2026 Anthony Li. SPDX-License-Identifier: Apache-2.0
 // Draw from media time so the viewport and pins match in playback, exports and seeks.
 globalThis.createCityMap = function createCityMap(canvas, {country, districts, series, currentId, provinceId, places = [], regions, attribution = '行政区划示意  ·  DataV.GeoAtlas'}) {
-  const configInk = globalThis.viSayRouteInk || {flight:'#91f6ff'};
+  const configInk = globalThis.viSayRouteInk || {};
   const ctx = canvas.getContext('2d');
   const width = 1280, height = 720;
-  const gold = '#86f2f4', pale = '#ede9d8', sea = '#152c32';
+  const localInk = configInk.local || {};
+  const accent = configInk.pin || '#c4dcff', pale = localInk.label || '#f3f7ff', sea = localInk.ground || '#07122b';
   const project = ([lon, lat]) => [lon, -Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI];
   const clamp = n => Math.max(0, Math.min(1, n));
   const smooth = n => { n = clamp(n); return n * n * (3 - 2 * n); };
@@ -42,7 +43,7 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
     const pt=project(loc.coords),x=831+(pt[0]-view.x)*view.k,y=333+(pt[1]-view.y)*view.k;
     if(x<420||x>1260||y<20||y>630)return;
     ctx.save();ctx.globalAlpha=alpha;
-    const color=active?gold:'#d1ddd0';
+    const color=active?accent:'#e5edff';
     if(active && phase<1) {
       ctx.save();ctx.globalAlpha=alpha*(1-phase)*.85;ctx.strokeStyle=color;ctx.lineWidth=2;
       ctx.beginPath();ctx.arc(x,y,8+28*phase,0,2*Math.PI);ctx.stroke();ctx.restore();
@@ -69,7 +70,7 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
       .filter(({properties}) => properties.name && Array.isArray(properties.center) &&
         !routeIds.has(String(properties.adcode)))
       .map(({properties}) => ({name:properties.name.replace(/市$/, ''), point:project(properties.center)}));
-    const ink = '#f7faff', past = '#a3d7e5', flight = configInk.flight;
+    const ink = pale, past = configInk.history || '#b8d7ff', flight = configInk.flight || '#bcd3ff';
     const mask = new Path2D();
     for (const district of local) mask.addPath(district.path);
 
@@ -135,7 +136,7 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
       const screen=([x,y])=>[width/2+(x-cx)*k,315+(y-cy)*k];
       const arrival=travel(t-2.45,1.05,.1,.21), light=smooth((t-landing)/.38);
       ctx.save();ctx.setTransform(1,0,0,1,0,0);
-      ctx.fillStyle='#14345e';ctx.fillRect(0,0,width,height);
+      ctx.fillStyle=localInk.water || '#0a1a3d';ctx.fillRect(0,0,width,height);
       ctx.save();ctx.translate(width/2,315);ctx.scale(k,k);ctx.translate(-cx,-cy);
       function paint(shape,fill,edge,lineWidth) {
         const [left,top,right,bottom]=shape.bounds;
@@ -144,35 +145,35 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
         ctx.fillStyle=fill;ctx.fill(shape.path,'evenodd');
         ctx.strokeStyle=edge;ctx.lineWidth=lineWidth/k;ctx.stroke(shape.path);
       }
-      for (const f of provinces) paint(f,'#11272e','#344458',1);
+      for (const f of provinces) paint(f,'#142957','#485e8d',1);
       ctx.globalAlpha=smooth((k-18)/46);
-      for (const f of regionShapes) paint(f,'#11272e','#27394a',1);
+      for (const f of regionShapes) paint(f,'#142957','#304a7e',1);
       ctx.globalAlpha=1;
-      for (const stop of pastStops) paint(stop.shape,'#0f6c81','#18cbcc',1.65);
-      const fill='rgb('+[17-3*light,39+119*light,46+145*light].map(Math.round).join(',')+')';
-      for (const f of local) paint(f,fill,'rgba(24,217,220,'+(.09+.55*light)+')',.9);
+      for (const stop of pastStops) paint(stop.shape,'#345fa7',past,1.65);
+      const fill='rgb('+[20+78*light,41+108*light,87+167*light].map(Math.round).join(',')+')';
+      for (const f of local) paint(f,fill,'rgba(183,216,255,'+(.09+.55*light)+')',.9);
       if (target.shape && light>0) {
-        ctx.lineWidth=1.9/k;ctx.strokeStyle='rgba(24,217,220,'+light+')';ctx.stroke(target.shape.path);
+        ctx.lineWidth=1.9/k;ctx.strokeStyle='rgba(183,216,255,'+light+')';ctx.stroke(target.shape.path);
       }
       if (light>0 && light<1) {
         const [x,y]=target.point, radius=(8+260*light)/k;
         const wave=ctx.createRadialGradient(x,y,0,x,y,radius);
-        wave.addColorStop(0,'transparent');wave.addColorStop(.75,'rgba(80,243,246,'+(.5*(1-light))+')');wave.addColorStop(1,'transparent');
+        wave.addColorStop(0,'transparent');wave.addColorStop(.75,'rgba(207,231,255,'+(.5*(1-light))+')');wave.addColorStop(1,'transparent');
         ctx.clip(mask,'evenodd');ctx.fillStyle=wave;ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
       }
       ctx.restore();
       ctx.lineCap='round';ctx.lineJoin='round';
       for (const path of legs.slice(0,-1)) {
-        trace(path,1,screen);ctx.strokeStyle='#173a46';ctx.lineWidth=5.6;ctx.stroke();
+        trace(path,1,screen);ctx.strokeStyle='#081739';ctx.lineWidth=5.6;ctx.stroke();
         ctx.strokeStyle=past;ctx.lineWidth=2.8;ctx.stroke();
       }
       if (latest && t>2.32) {
         ctx.setLineDash([7,7]);ctx.lineDashOffset=-arrival*21;
-        trace(latest,1,screen);ctx.strokeStyle='rgba(37,205,221,'+(.3*smooth((t-2.32)/.18))+')';ctx.lineWidth=2;ctx.stroke();
+        trace(latest,1,screen);ctx.strokeStyle='rgba(153,192,255,'+(.3*smooth((t-2.32)/.18))+')';ctx.lineWidth=2;ctx.stroke();
         if (arrival>0) {
           const head=trace(latest,arrival,screen);ctx.strokeStyle=flight;ctx.lineWidth=3.1;ctx.stroke();
           if (arrival<1) {
-            ctx.shadowColor=flight;ctx.shadowBlur=14;disk(...head,5,flight);ctx.shadowBlur=0;disk(...head,2.6,'#efffff');
+            ctx.shadowColor=flight;ctx.shadowBlur=14;disk(...head,5,flight);ctx.shadowBlur=0;disk(...head,2.6,'#f6faff');
           }
         }
         ctx.setLineDash([]);ctx.lineDashOffset=0;
@@ -189,7 +190,7 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
           for (const dx of [12,-size-12]) {
             const left=x+dx, baseline=y+dy, box=[left-3,baseline-24,left+size+3,baseline+6];
             if (!fits(box)) continue;
-            occupied.push(box);ctx.strokeStyle='#142734';ctx.lineWidth=5;
+            occupied.push(box);ctx.strokeStyle=sea;ctx.lineWidth=5;
             ctx.strokeText(stop.name,left,baseline);ctx.fillStyle=ink;ctx.fillText(stop.name,left,baseline);return;
           }
         }
@@ -204,16 +205,16 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
         if (active && t>landing && t<landing+.55) {
           const ring=smooth((t-landing)/.55);
           ctx.beginPath();ctx.arc(x,y,6+32*ring,0,2*Math.PI);
-          ctx.strokeStyle='rgba(38,230,238,'+(.8*(1-ring))+')';ctx.lineWidth=2.5;ctx.stroke();
+          ctx.strokeStyle='rgba(192,216,255,'+(.8*(1-ring))+')';ctx.lineWidth=2.5;ctx.stroke();
         }
         // At national scale the pin can cover a small city's entire polygon.
         // Keep a distinct stationary ring until the zoom reveals its boundary.
         if (!active && z<1) {
           ctx.save();ctx.globalAlpha=opacity*(1-z);
           ctx.beginPath();ctx.arc(x,y,8,0,2*Math.PI);
-          ctx.strokeStyle='#59dcdf';ctx.lineWidth=2;ctx.stroke();ctx.restore();
+          ctx.strokeStyle=accent;ctx.lineWidth=2;ctx.stroke();ctx.restore();
         }
-        disk(x,y,active ? 7 : 6,active ? '#edffff' : '#173a46');
+        disk(x,y,active ? 7 : 6,active ? pale : '#081739');
         disk(x,y,active ? 4.5 : 3.8,active ? flight : past);
         tag(stop,x,y,active);
       }
@@ -224,23 +225,23 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
         const box=[x-14,y-24,x+size+14,y+10];
         if (!fits(box)) continue;
         occupied.push(box);
-        label(stop.name,x,y,15,'#8a9bb0');
+        label(stop.name,x,y,15,'#c4d6fc');
       }
       ctx.globalAlpha=1;
       const veil=ctx.createLinearGradient(0,535,0,720);
-      veil.addColorStop(0,'rgba(9,17,30,0)');veil.addColorStop(1,'rgba(9,17,30,.6)');
+      veil.addColorStop(0,'rgba(7,18,43,0)');veil.addColorStop(1,'rgba(7,18,43,.6)');
       ctx.fillStyle=veil;ctx.fillRect(0,535,width,185);
-      ctx.fillStyle='rgba(11,23,38,.89)';ctx.beginPath();ctx.roundRect(46,39,previous ? 288 : 165,116,19);ctx.fill();
+      ctx.fillStyle='rgba(7,18,43,.89)';ctx.beginPath();ctx.roundRect(46,39,previous ? 288 : 165,116,19);ctx.fill();
       label('城市足迹',69,87,32,ink,650);
       if (previous) {
         ctx.strokeStyle=past;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(70,125);ctx.lineTo(99,125);ctx.stroke();
-        label('已走过',110,131,18,'#c4d4e0');
+        label('已走过',110,131,18,'#d8e6ff');
         ctx.setLineDash([4,5]);ctx.strokeStyle=flight;ctx.beginPath();ctx.moveTo(204,125);ctx.lineTo(233,125);ctx.stroke();
-        ctx.setLineDash([]);label('这一站',244,131,18,'#c4d4e0');
+        ctx.setLineDash([]);label('这一站',244,131,18,'#d8e6ff');
       } else {
-        disk(78,124,4.5,flight);label('这一站',95,131,18,'#c4d4e0');
+        disk(78,124,4.5,flight);label('这一站',95,131,18,'#d8e6ff');
       }
-      label(attribution,49,543,15,'#a3b7c8');ctx.restore();
+      label(attribution,49,543,15,'#c4d6fc');ctx.restore();
     };
   }
   let drawIntro;
@@ -253,20 +254,19 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
     }
     const currentFocus=time >= (arrivals[focus] ?? 0) ? focus : null;
     const view=close;
-    const ink = configInk.local || {};
-    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=ink.ground || sea;ctx.fillRect(0,0,width,height);
-    ctx.strokeStyle=ink.grid || '#23444e';ctx.lineWidth=1;
+    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=sea;ctx.fillRect(0,0,width,height);
+    ctx.strokeStyle=localInk.grid || '#213454';ctx.lineWidth=1;
     for(let x=0;x<width;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke();}
     for(let y=0;y<height;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke();}
     ctx.save();ctx.beginPath();ctx.rect(405,0,875,650);ctx.clip();
     ctx.translate(831,333);ctx.scale(view.k,view.k);ctx.translate(-view.x,-view.y);
     for(const f of provinces){
-      ctx.fillStyle=f===province?'#193d4b':'#142f3a';ctx.strokeStyle=ink.boundary || '#427781';ctx.lineWidth=.7/view.k;
+      ctx.fillStyle=f===province?'#172d58':'#102041';ctx.strokeStyle=localInk.boundary || '#89a6e5';ctx.lineWidth=.7/view.k;
       ctx.fill(f.path,'evenodd');ctx.stroke(f.path);
     }
     for(const f of local){
-      ctx.fillStyle=f.properties.name===currentFocus ? (ink.area || gold) : '#1b5265';
-      ctx.fill(f.path,'evenodd');ctx.strokeStyle=ink.boundary || '#427781';ctx.lineWidth=1/view.k;ctx.stroke(f.path);
+      ctx.fillStyle=f.properties.name===currentFocus ? (localInk.area || '#91bbff') : '#244577';
+      ctx.fill(f.path,'evenodd');ctx.strokeStyle=localInk.boundary || '#89a6e5';ctx.lineWidth=1/view.k;ctx.stroke(f.path);
     }
     ctx.restore();
     for(const place of places) {
@@ -276,9 +276,9 @@ globalThis.createCityMap = function createCityMap(canvas, {country, districts, s
       }
     }
     const name=currentFocus||city.name;
-    label('城市足迹',68,122,21,'#b3c9bf');ctx.fillStyle=gold;ctx.fillRect(68,145,44,3);
+    label('城市足迹',68,122,21,'#c4d6fc');ctx.fillStyle=accent;ctx.fillRect(68,145,44,3);
     label(name,64,276,name.length>4?52:68,pale,650);
-    label(city.name+'  /  县域地图',70,328,21,'#bdcec4');
-    label(attribution,70,600,14,'#94aaa3');
+    label(city.name+'  /  县域地图',70,328,21,'#d0e2ff');
+    label(attribution,70,600,14,'#b1c4e9');
   };
 };

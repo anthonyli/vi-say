@@ -1,14 +1,14 @@
 {
-  "ground": "#112e3b",
-  "relief": "#166380",
-  "contour": "#2594ac",
-  "grid": "#23444e",
-  "boundary": "#427781",
-  "water": "#0d3448",
-  "street": "#295460",
-  "artery": "#467f87",
-  "roof": "#285964",
-  "area": "#74e7d0",
-  "route": "#a5e7d8",
-  "label": "#ddfffb"
+  "ground": "#07122b",
+  "relief": "#2b56ae",
+  "contour": "#6295fe",
+  "grid": "#213454",
+  "boundary": "#89a6e5",
+  "water": "#0a1a3d",
+  "street": "#213e74",
+  "artery": "#6992c8",
+  "roof": "#4973b6",
+  "area": "#91bbff",
+  "route": "#b2daff",
+  "label": "#f3f7ff"
 }

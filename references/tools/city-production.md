@@ -103,6 +103,10 @@ python scripts/production.py city-render 本期/前审/v1 --output-dir 本期/�
 
 首镜从第 0 秒使用 `map: "intro"`。地图配置提供 `country`、`districts` 文件路径（同坐标系 GeoJSON FeatureCollection，省要素含 `properties.adcode/name`）、`provinceId`、`footprints` 路径、本期 `current`（`id/name/coords`）及 `places`。用 `attribution` 登记地图来源。足迹按首次讲述顺序记录 `id/name/coords` 和对应作品，新城市追加，生成预览只读到本期。
 
+首镜使用[银蓝星空地图](../../assets/city-story/starlight.jsx)。[底图生成器](../../scripts/city_starlight.py)按本期市界、`places` 和路线站点取景，自动避让标题、指北针和字幕。星光落点在市域范围内按固定种子生成，表示装饰性灯光。全城图标注地点方位，街区移动再按路网展示。城市英文名可填 `current.nameEn`，站点英文名可填 `stops[].labelEn`，用已核实的名称，缺省时只显示中文。
+
+全国足迹和市域全景共用首镜时长，建议 8–10 秒。以照片粒子接首个实景时保留末段给照片展开。首镜短于 3 秒时只播放银蓝全国地图，避免文字和粒子一闪而过。使用已确认的 `intro_video` 时直接播放原开场。前审离线保存星空与市域图层，跳播和导出按相同帧绘制。
+
 足迹中的历站从首帧填亮完整市域，飞线抵达时再点亮本期。按 `properties.adcode` 在全国省级底图（直辖市）和本期可选的 `regions` 中匹配；缺少的历站从足迹 JSON 旁的同名 `.geojson` 补入，例如 `足迹.json` 配 `足迹.geojson`。登记新一期时，把同坐标系的本市 Polygon 或 MultiPolygon 和来源一并留在系列市界文件中。只补此前已讲的城市，缺界会报出城市名和代码。取景随最近两站和本期市域调整。区县镜头写 `{"cue":"county","map":"local","focus":"已配置的区县名"}`，依分镜累积点位。`places` 各项含 `name/coords`，可用像素 `offset` 避让标签。预览与成片共用[地图组件](../../assets/city-story/city-map.js)，默认 60 帧/秒，可由分镜顶层 `fps` 指定。
 
 ```js
@@ -141,7 +145,7 @@ python scripts/city_captions.py aligned.json --audio final.wav --output subtitle
 
 - 每站使用最终字幕的 `cue` 或镜头的 `start` 秒数，第一站从全国地图后的首镜开始。首镜需容纳飞行与照片展开。一个站内可有任意多个镜头，重复到访可再列一站。
 - `terrain` 使用 Web Mercator 瓦片坐标。字段 `zoom,x,y,size` 分别是层级、左上角瓦片坐标及一块瓦片对应的模型单位。`w,h` 是地块宽深，正 x 向东、正 z 向南。PNG/JPEG 底图与这一范围对齐。`gw,gh,dem` 是从西北往东、逐行向南排列的高程网格。可指定 `baseElevation,verticalScale`。建筑用 `buildings:[[实测或标明估算的高度, [[x,z],…]],…]`，树木用 `trees:[[x,z],…]`。标注文件用 `roads:[{"name":"道路名","path":[[x,z],…]}]`、`landmarks:[{"name":"建筑名","xz":[x,z]}]`。使用已采集的本城公开轮廓和高程；缺少观测的数据在署名中标明示意。
-- 市内地图默认沿用全国开场的青蓝科技风。用本地高程生成等高线和明暗，配准底图只贡献亮度细节。全景、站间路线和可交互模型共用墨青底图、薄荷绿地点、白色地名和细连线，颜色集中在 `assets/city-story/local-map-style.json`。近邻站点可用 `regionLabel` 合并。实景照片保留拍摄色彩。首站和山区各抽查一帧，确认地形连续、道路可辨；HTTP 成功也可能返回带鉴权提示的占位图片。
+- 市内地图、区县联读和互动全景沿用银蓝地形、白色文字与细亮线。配色见 [地形色表](../../assets/city-story/local-map-style.json)和[路线色表](../../assets/city-story/route-palette.js)。由当地高程生成等高线和明暗，地图纹理提供亮度细节。外接街图保留原文件及配准，仅在显示底图时统一色调。近邻站点可用 `regionLabel` 合并。实景照片保留原色。首站和山区各抽查一帧，确认地形连续、道路可辨，并排除带鉴权提示的占位图片。
 - 每张照片保留轻运动，覆盖 `cover` 和 `contain`。到站展开气泡，离站收起。同站换图保留旧画面并提前加载新画面，默认交替使用波形擦入、柔边擦入和拱形擦入。用镜头字段 `photo_transition` 指定 `city-wave`、`city-arch`、`feather` 或 `dissolve`。普通城市片也检查不同图片之间的硬切。HTML 生成时实际拖动播放进度，检查图片加载、运动和柔和接点的双层显示。
 - 默认 `routeCamera: "stable"`，城内各站共用同一底图和比例尺，换站时平移并持续显示起讫站和市域小图。有路网时沿路径绘制，无连通路径时标明地点方位示意。选用旧版飞行与站间全景时，在路线模型设置 `routeCamera: "cinematic"`。单站明确配置的全景、街区三维或已确认镜头继续按该站配置播放。
 - 单改字幕、配音或照片时，沿用已确认的街区底图、比例尺和路线含义。在路线模型的 `streetMap` 填本期已配准的北向街图 `image`（PNG 或 JPEG）、Web Mercator 瓦片层级 `zoom`、左上角瓦片坐标 `x/y`、每瓦片像素 `tile`、每图像像素对应的画面像素 `scale`。底图须覆盖每一站和路线上全部折点。仅确认地点时设 `locationsOnly: true`，以虚线连接站点；沿线补充的地点用 `labels: [{label, lon, lat}]`。三维全景采用独立地形纹理。验收时在原版和新版跳到相同时间，比对底图、起讫站和比例尺。 同一城市在同一交付目录续版时，构建会继承上一版登记的街图及配准参数。旧版缺配准记录时从原计划恢复。完整城市口播也会检查整篇英文是否缺少句末标点。
@@ -187,4 +191,4 @@ python scripts/production.py city-render 本期/前审/v2 --output-dir 本期/�
 
 制作平台专版时，先读本系列的发布约定，在当期分镜登记中英文需要删去的表述（`forbidden_mentions`）。在相关站点设置 `mapOnly: true`，并把该段分镜设为 `map: "local"`，即可只展示三维地点。脚本会拒绝混入该站的照片或视频，并检查实际播放器中的气泡。前审也检查站名、简称、路名、地标及当期和继承的街图标签。海报与实拍素材中已经入画的人像和题字须看图核对。
 
-区县联读可用计划的 `district_atlas` 设置 Web Mercator 底图 `image`、经纬度范围 `bounds`（西南东北）、`credit`、结束的 `until` 句和有序 `entries`。每项用 `cue`、区划 `name` 和 `detail`，可配带地点说明及署名的实景图片。全域三维模型按完整区县范围采集高程，地形 `surface: "contour"` 可直接搭配已配准的青蓝等高线纹理。全景镜头启用时，路线计划 `municipal_overview: true` 将目标区县绘入全域图，`road_legs` 可引用已与站点对齐的实测公路线形（站点序号至模型坐标折线的映射）。
+区县联读可用计划的 `district_atlas` 设置 Web Mercator 底图 `image`、经纬度范围 `bounds`（西南东北）、`credit`、结束的 `until` 句和有序 `entries`。每项用 `cue`、区划 `name` 和 `detail`，可配带地点说明及署名的实景图片。全域三维模型按完整区县范围采集高程，地形 `surface: "contour"` 可直接搭配已配准的银蓝等高线纹理。全景镜头启用时，路线计划 `municipal_overview: true` 将目标区县绘入全域图，`road_legs` 可引用已与站点对齐的实测公路线形（站点序号至模型坐标折线的映射）。

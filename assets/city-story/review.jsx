@@ -10,6 +10,7 @@ import './city-map.js';
 import {ParticleArrival, TransferPanorama} from './city-motion.jsx';
 import {DistrictAtlas} from './district-atlas.jsx';
 import {NationalMap} from './national-map.jsx';
+import {Starlight} from './starlight.jsx';
 import {CityRoute} from './route-bubble.jsx';
 import {routeInk} from './route-palette.js';
 globalThis.viSayRouteInk = routeInk;
@@ -19,29 +20,36 @@ const shadow = '0 1px 4px #111';
 function media(name, rendering) {
   return rendering ? staticFile('media/'+name) : new URL('media/'+name, window.location.href).href;
 }
-function CityMap({config, shot, elapsed}) {
+function CityMap({config, shot, elapsed, duration}) {
   const canvas = useRef(null), draw = useRef(null);
   useLayoutEffect(() => { draw.current = globalThis.createCityMap(canvas.current, {...config, attribution:''}); }, [config]);
-  useLayoutEffect(() => { draw.current({...shot.map, time:elapsed, duration:shot.end-shot.start}); }, [elapsed, shot]);
+  useLayoutEffect(() => { draw.current({...shot.map, time:elapsed, duration}); }, [elapsed, shot, duration]);
   return <canvas ref={canvas} width={1280} height={720} style={full}/>;
 }
 function Shot({shot, map, fps, hideLabel=false}) {
   const elapsed = useCurrentFrame()/fps;
   const {isRendering} = useRemotionEnvironment();
   const Video = isRendering ? OffthreadVideo : Html5Video;
+  const duration = (shot.end-shot.start)*(shot.particleColors ? .74 : 1);
+  // Let the title clear before the traveller leaves the previous city.
+  const flightTime = shot.starlight ? Math.max(0, elapsed-duration*.16) : elapsed;
+  const flight = shot.starlight ? duration*.36 : shot.particleColors ? (shot.end-shot.start)*.68 : duration;
   const style = {...full, objectFit:shot.fit};
   const fraction=Math.min(1,Math.max(0,elapsed/(shot.end-shot.start)));
   const travel=shot.pictureEffect==='pan-in'?fraction:1-fraction;
   const motion=shot.fit==='cover'
     ? 'scale('+(1.035+.055*travel)+') translateX('+((travel-.5)*1.8)+'%)'
     : 'translateX('+((travel-.5)*1.6)+'%) scale('+(.935+.045*travel)+')';
-  return <AbsoluteFill style={{background:'#102020',overflow:'hidden'}}>
+  return <AbsoluteFill style={{background:routeInk.local.ground,overflow:'hidden'}}>
     {shot.introFile ? <Video muted src={media(shot.introFile,isRendering)} style={full}/> :
-      shot.national3d ? <NationalMap map={map} elapsed={elapsed} duration={(shot.end-shot.start)*(shot.particleColors ? .68 : 1)}/> :
-      shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={elapsed}/> :
+      shot.national3d ? <NationalMap map={map} elapsed={flightTime} duration={flight}/> :
+      shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={flightTime} duration={flight}/> :
       shot.kind === 'video' ? <Video muted {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={style}/> :
       <Img data-photo-motion={shot.pictureEffect} src={media(shot.file,isRendering)} style={{...style,transform:motion}}/>}
-    {!hideLabel && <div style={{position:'absolute',top:34,left:46,fontSize:25,textShadow:shadow}}>{shot.label}</div>}
+    {shot.starlight && <Starlight layout={shot.starlight} elapsed={elapsed} duration={duration}
+      city={map.series.at(-1)} asset={name=>media(name,isRendering)}/>}
+    {!hideLabel && (!shot.starlight || elapsed<duration*.42) &&
+      <div style={{position:'absolute',top:34,left:46,fontSize:25,textShadow:shadow}}>{shot.label}</div>}
   </AbsoluteFill>;
 }
 
@@ -163,7 +171,9 @@ function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals
   const group = reveals.find(g => time>=g.start && time<g.end);
   const showCredits = !imagesOnly && credits && time>=credits.start;
   const district = districtAtlas && time < districtAtlas.end && districtAtlas.entries.findLast(row=>row.start<=time);
-  return <AbsoluteFill style={{background:'#102020',color:'white',overflow:'hidden',fontFamily:'system-ui,sans-serif'}}>
+  const landing = onRoute && index===1 && opening.starlight && routeStops[0].stableRoute && !district
+    ? Math.min(1,(time-opening.end)/Math.min(.62,routeStops[0].flightSeconds)) : 1;
+  return <AbsoluteFill style={{background:routeInk.local.ground,color:'white',overflow:'hidden',fontFamily:'system-ui,sans-serif'}}>
     {!imagesOnly && <Html5Audio src={media('narration.wav',isRendering)}/>}
     {showTrack && onRoute && !district && !showCredits && shot.presentation!=='full-photo' && <CityRoute time={time} stops={routeStops} fps={fps} shot={shot} prior={shots[index-1]} shots={shots} index={index} rendering={isRendering} media={media} Shot={Shot} map={map} districtAtlas={districtAtlas} credits={credits}/>}
     {showTrack && shot && !onRoute && !showCredits && <SceneTrack shots={shots} index={index} frame={frame} map={map} fps={fps}/>}
@@ -177,6 +187,12 @@ function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals
       </AbsoluteFill>}
     {showTrack && onRoute && !district && time>=introEnd && !showCredits && <TransferPanorama stops={routeStops} time={time} map={map} media={media} rendering={isRendering}/>}
     {showTrack && onRoute && !district && !showCredits && <FullPhoto shot={shot} prior={shots[index-1]} time={time} rendering={isRendering}/>}
+    {landing<1 && <AbsoluteFill style={{opacity:1-landing*landing*(3-2*landing),transform:'scale('+(1+.085*landing)+')'}}>
+      {opening.particleFile
+        ? <Img src={media(opening.particleFile,isRendering)} style={{...full,objectFit:'cover'}}/>
+        : <Starlight layout={opening.starlight} elapsed={opening.end} duration={opening.end}
+            city={map.series.at(-1)} asset={name=>media(name,isRendering)}/>}
+    </AbsoluteFill>}
     {district && <DistrictAtlas atlas={districtAtlas} row={district} map={map} media={media} rendering={isRendering}/>}
     {!imagesOnly && group?.style === 'place-name' && !showCredits && <>
       {shot.kind !== 'map' && <AbsoluteFill style={{background:'linear-gradient(90deg,rgba(25,17,11,.68),transparent 62%)'}}/>}

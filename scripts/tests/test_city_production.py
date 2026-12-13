@@ -205,6 +205,13 @@ class CityStory(unittest.TestCase):
         self.assertIn('latest/index.html', (self.out/'index.html').read_text())
         self.assertFalse((self.out/'player.js').exists())
         self.assertTrue((self.out/'配套文件/技术文件/player.js').samefile(self.out/'v1/player.js'))
+        preview = self.out/'v1'
+        data = json.loads((preview/'timeline.js').read_text().split(' = ',1)[1].strip().rstrip(';'))
+        opening = data['props']['shots'][0]['starlight']
+        self.assertEqual(opening['districts'][0]['name'], '测试')
+        self.assertTrue(opening['targets'])
+        for layer in ('sky','lights'):
+            self.assertTrue((preview/'media'/opening[layer]).is_file())
         link = self.out/'配套文件/播放与试听/地名逐句试听.html'
         self.assertIn('../../latest/', link.read_text())
         index = (self.out/'v1/地名逐句试听.html').read_text()

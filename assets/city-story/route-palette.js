@@ -2,12 +2,12 @@ import localStyle from './local-map-style.json';
 // Shared by the national opening, city flight and arrival markers.
 export const routeInk = {
   local: localStyle,
-  flight: '#91f6ff',
-  glow: '#38cddd',
-  highlight: '#edffff',
-  halo: '#68eeffdd',
-  pin: '#86f2f4',
-  history: '#a5e7d8',
-  pastPin: '#9bf7df',
-  edge: '#173c46',
+  flight: '#bcd3ff',
+  glow: '#729fff',
+  highlight: '#f6faff',
+  halo: '#99c0ffdd',
+  pin: '#c4dcff',
+  history: '#b8d7ff',
+  pastPin: '#afc9ff',
+  edge: '#081739',
 };

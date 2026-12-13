@@ -131,6 +131,24 @@ export async function checkCityPictures() {
   };
   const loaded=img=>img?.complete && img.naturalWidth>0;
   const opening=shots[0];
+  if (opening.starlight) {
+    const frames = opening.end * fps * (opening.particleColors ? .74 : 1);
+    const stars = mode => document.querySelector('[data-star-motion="'+mode+'"]');
+    await seek(0,()=>loaded(document.querySelector('[data-star-intro] img')) && stars('flight'),
+      '星空片头或星轨未就绪');
+    await seek(Math.floor(frames*.63),()=>loaded(document.querySelector('[data-city-outline]')) && stars('fall'),
+      '市域灯光或落星未就绪');
+    const names = [...opening.starlight.places,...opening.starlight.districts].filter(p=>p.label);
+    await seek(Math.floor(frames*.91),()=>{
+      const nodes = [...document.querySelectorAll('[data-city-place]')];
+      const bounds = document.querySelector('[data-city-lights]')?.getBoundingClientRect();
+      return bounds && nodes.length===names.length && nodes.every(el=>{
+        const box = el.getBoundingClientRect();
+        return box.left>=bounds.left && box.right<=bounds.right && box.top>=bounds.top &&
+          box.bottom<=bounds.top+bounds.height*.85;
+      });
+    },'全城地名缺失或超出地图安全区');
+  }
   if(opening.particleColors && opening.end*fps>=4){
     const f=Math.floor(opening.end*fps*.82);
     await seek(f,()=>{

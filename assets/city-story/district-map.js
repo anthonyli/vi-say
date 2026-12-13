@@ -2,7 +2,7 @@
 import * as T from 'three';
 import ink from './local-map-style.json';
 
-const washes=['#296e83','#245367','#35677c','#295d6a','#1c6d77'];
+const washes=['#385ca6','#213f74','#435e9b','#23487e','#3158a8'];
 export function districtLayer(features, point, project, ctx, firstTarget) {
   const districts=features.map(({geometry,properties},i)=>{
     const polygons=geometry.type==='MultiPolygon'?geometry.coordinates:[geometry.coordinates];
@@ -37,7 +37,7 @@ export function districtLayer(features, point, project, ctx, firstTarget) {
       ctx.globalAlpha=active ? .69 : .43;
       ctx.fill(outline,'evenodd');
       ctx.globalAlpha=active?1:.88;
-      ctx.strokeStyle=active?'#c3fff1':'#66b7c5';
+      ctx.strokeStyle=active?ink.label:ink.boundary;
       ctx.lineWidth=active?2.3:1.35;
       ctx.stroke(outline);
       ctx.restore();
@@ -45,7 +45,7 @@ export function districtLayer(features, point, project, ctx, firstTarget) {
       labels.push({...d,xy:project(d.anchor),active});
     }
     if(overview){
-      ctx.save();ctx.fillStyle='rgba(3,16,25,.26)';ctx.fill(exterior,'evenodd');ctx.restore();
+      ctx.save();ctx.fillStyle='rgba(3,10,29,.26)';ctx.fill(exterior,'evenodd');ctx.restore();
     }
     if(!hits)return;
     // Place the smallest administrative areas first. A short leader keeps displaced names attached to their area.
@@ -69,10 +69,10 @@ export function districtLayer(features, point, project, ctx, firstTarget) {
       if(!chosen)continue;
       const {x,y,box}=chosen;
       if(Math.hypot(x-cx,y-cy)>10){
-        ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.strokeStyle='#85c8ca';ctx.lineWidth=.9;ctx.stroke();
+        ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.strokeStyle=ink.area;ctx.lineWidth=.9;ctx.stroke();
       }
-      ctx.strokeStyle='#0d2934';ctx.lineWidth=3.7;ctx.strokeText(d.name,x,y);
-      ctx.fillStyle=d.active?'#ffffff':'#e1f5f4';ctx.fillText(d.name,x,y);
+      ctx.strokeStyle=ink.ground;ctx.lineWidth=3.7;ctx.strokeText(d.name,x,y);
+      ctx.fillStyle=d.active?'#ffffff':ink.label;ctx.fillText(d.name,x,y);
       hits.push(box);
     }
     ctx.restore();

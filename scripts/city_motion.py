@@ -127,7 +127,7 @@ def stable_route_map(model, texture, directory):
             for a,b in zip(points,points[1:]):
                 distances.append(distances[-1] + math.dist(a,b))
             route.update(path=points, distances=distances, width=width, height=height,
-                         scale=scale, file=name, labels=labels)
+                         scale=scale, file=name, labels=labels, registered=True)
         return [[str(src), name]]
     w, h = terrain['w'], terrain['h']
     ratio = 3072 / max(w, h)

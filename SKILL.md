@@ -4,7 +4,7 @@ description: 制作或修订城市人文片、GitHub 项目介绍、产品演示
 license: Apache-2.0
 metadata:
   author: Anthony Li
-  version: "0.0.17"
+  version: "0.0.18"
 ---
 
 # vi-say

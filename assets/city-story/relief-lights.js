@@ -21,16 +21,16 @@ export function cityLights(renderer, width, height) {
         vec3 c = clamp(sqrt(texture2D(surface, coord).rgb), 0., 1.);
         float lum = dot(c, vec3(.25,.60,.15));
         float roof = smoothstep(.12,.45,lum) * (1. - smoothstep(.60,.84,lum));
-        vec3 ink = mix(vec3(.025,.065,.12), vec3(.16,.41,.49), roof);
-        ink += roof * smoothstep(.05,.24,c.r-c.g) * vec3(.38,.02,.18);
-        ink = mix(ink, vec3(.26,.67,.79), smoothstep(.70,.91,lum)*.85);
+        vec3 ink = mix(vec3(.027,.071,.169), vec3(.23,.38,.65), roof);
+        ink += roof * smoothstep(.05,.24,c.r-c.g) * vec3(.13,.11,.16);
+        ink = mix(ink, vec3(.38,.58,.99), smoothstep(.70,.91,lum)*.85);
         float water = smoothstep(.02,.14,c.g-c.r)*smoothstep(.015,.085,c.g-c.b);
-        ink = mix(ink, vec3(.06,.31,.49), water);
+        ink = mix(ink, vec3(.05,.15,.34), water);
         float neutral = min(min(c.r,c.g),c.b);
-        ink = mix(ink, vec3(.81,.94,.93), smoothstep(.74,.95,neutral));
-        float gold = smoothstep(.22,.59,c.r-c.b)*smoothstep(.07,.36,c.r-c.g);
-        ink = mix(ink, vec3(1.,.75,.33), gold);
-        gl_FragColor = vec4(ink + min(fwidth(lum),.5)*vec3(.05,.24,.35), 1.);
+        ink = mix(ink, vec3(.89,.94,1.), smoothstep(.74,.95,neutral));
+        float accent = smoothstep(.22,.59,c.r-c.b)*smoothstep(.07,.36,c.r-c.g);
+        ink = mix(ink, vec3(.76,.87,1.), accent);
+        gl_FragColor = vec4(ink + min(fwidth(lum),.5)*vec3(.18,.25,.35), 1.);
       }`,
   });
   screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));

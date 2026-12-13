@@ -112,7 +112,7 @@ export async function buildRoute(model, target, require, browser, city) {
       index,
       html.replace(
         '<div id="root">',
-        '<nav style="text-align:right;margin:1em auto;max-width:1100px"><a style="color:#ade2d8" href="./城市全景.html">查看三维全景 ↗</a></nav><div id="root">',
+        '<nav style="text-align:right;margin:1em auto;max-width:1100px"><a style="color:#bcd3ff" href="./城市全景.html">查看三维全景 ↗</a></nav><div id="root">',
       ),
     );
   } finally {

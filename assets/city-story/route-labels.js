@@ -42,7 +42,7 @@ export function annotate(
     ctx.arc(p[0], p[1], r, 0, 2 * Math.PI);
     ctx.fillStyle = color;
     ctx.fill();
-    ctx.strokeStyle = '#effcf4';
+    ctx.strokeStyle = ink.label;
     ctx.lineWidth = 1.7;
     ctx.stroke();
   }
@@ -80,19 +80,19 @@ export function annotate(
         ctx.strokeText(name,tx,ty);
         ctx.fillStyle=ink.label; ctx.fillText(name,tx,ty);
       } else if (road) {
-        ctx.strokeStyle = '#f5f7e8';
+        ctx.strokeStyle = ink.label;
         ctx.lineWidth = 4.8;
         ctx.lineJoin = 'round';
         ctx.strokeText(name, x + 5, y + 20);
-        ctx.fillStyle = '#385657';
+        ctx.fillStyle = ink.ground;
         ctx.fillText(name, x + 5, y + 20);
       } else {
-        lines([p, [dx < 0 ? x + w : x, y + h / 2, p[2]]], now ? '#087e85' : '#477472', 1.7);
-        ctx.fillStyle = now ? '#124d52f5' : kind === 'building' ? '#eaf1e9f5' : '#304f52e8';
+        lines([p, [dx < 0 ? x + w : x, y + h / 2, p[2]]], now ? ink.route : ink.boundary, 1.7);
+        ctx.fillStyle = now ? ink.relief + 'f5' : kind === 'building' ? ink.label + 'f5' : ink.ground + 'e8';
         ctx.beginPath();
         ctx.roundRect(x, y, w, h, 6);
         ctx.fill();
-        ctx.fillStyle = kind === 'building' ? '#214b4c' : '#f6fffa';
+        ctx.fillStyle = kind === 'building' ? ink.ground : ink.label;
         ctx.fillText(name, x + 10, y + 25);
       }
       return true;
@@ -117,7 +117,7 @@ export function annotate(
     ctx.setLineDash([]);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // The pale city terrain needs a narrow dark keyline under the opening's cyan.
+    // A narrow dark keyline separates the silver route from pale terrain.
     // Far shots would reduce a fixed-width line to a hair, so the stroke grows with the camera distance.
     const thick = Math.max(1, Math.min(3.2, range / 260));
     if (!contour) lines(path, routeInk.edge, (active ? 6.6 : 4.4) * thick);
@@ -136,7 +136,7 @@ export function annotate(
         const halo = ctx.createRadialGradient(x, y, 1, x, y, 24);
         halo.addColorStop(0, routeInk.highlight);
         halo.addColorStop(0.28, routeInk.halo);
-        halo.addColorStop(1, '#37e6ff00');
+        halo.addColorStop(1, routeInk.glow + '00');
         ctx.fillStyle = halo;
         ctx.fillRect(x - 24, y - 24, 48, 48);
         ctx.beginPath();
@@ -183,7 +183,7 @@ export function annotate(
     if (free && stops[index]?.label === l.name) continue;
     const p = project(ground(...l.xz, 1.8));
     if (!ok(p)) continue;
-    dot(p, '#206f70', 4);
+    dot(p, ink.relief, 4);
     tag(
       p,
       l.name,

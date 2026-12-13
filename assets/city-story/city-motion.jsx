@@ -83,18 +83,18 @@ export function TransferPanorama({stops, time, map, rendering, media}) {
   const mapTime=wide.seconds*.55;
   const photo=smooth((elapsed-mapTime)/Math.min(.40,wide.seconds*.14));
   const inset = duringFlight ? {width:1280,height:720,left:'auto',right:32,top:28,
-    transform:'scale(.31)',transformOrigin:'top right',border:'3px solid #75a4af'} : {};
-  return <AbsoluteFill data-city-panorama={index} style={{opacity,background:'#112a36',overflow:'hidden',...inset}}>
+    transform:'scale(.31)',transformOrigin:'top right',border:'3px solid '+ink.boundary} : {};
+  return <AbsoluteFill data-city-panorama={index} style={{opacity,background:ink.ground,overflow:'hidden',...inset}}>
     {photo<1 && (wide.districtFile
       ? <Img data-municipal-panorama="" src={media(wide.districtFile,rendering)} style={{width:'100%',height:'100%',objectFit:'cover'}}/>
       : <NationalMap map={map} leg={leg} elapsed={elapsed} duration={mapTime}/>)}
     <AbsoluteFill style={{opacity:photo}}>
       <Img src={media(wide.file,rendering)} style={{width:'100%',height:'100%',objectFit:'cover',
         transform:'scale('+(1.06-.06*smooth((elapsed-mapTime)/(wide.seconds-mapTime)))+')'}}/>
-      <span style={{position:'absolute',right:36,top:32,color:'white',fontSize:21,textShadow:'0 1px 5px #142020'}}>{wide.label}</span>
+      <span style={{position:'absolute',right:36,top:32,color:'white',fontSize:21,textShadow:'0 1px 5px '+ink.ground}}>{wide.label}</span>
     </AbsoluteFill>
-    {photo<1 && <div style={{position:'absolute',top:33,left:42,color:'#e2fffa',fontSize:27,fontWeight:600,opacity:1-photo,
-      textShadow:'0 2px 6px #102833'}}>{wide.districtFile && <div style={{fontSize:18,color:'#abdbdf',marginBottom:4}}>{map.series.at(-1).name}市域</div>}{leg[0].name} → {leg[1].name}</div>}
+    {photo<1 && <div style={{position:'absolute',top:33,left:42,color:ink.label,fontSize:27,fontWeight:600,opacity:1-photo,
+      textShadow:'0 2px 6px '+ink.ground}}>{wide.districtFile && <div style={{fontSize:18,color:ink.route,marginBottom:4}}>{map.series.at(-1).name}市域</div>}{leg[0].name} → {leg[1].name}</div>}
   </AbsoluteFill>;
 }
 
@@ -115,7 +115,7 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
       data-stop={stop.label}
       data-distance-route={index}
       data-bubble="0"
-      style={{ background: '#102330' }}
+      style={{ background: ink.ground }}
     >
       <Img
         src={media((t > 0.5 ? 'stop-' : 'from-') + index + '.jpg', rendering)}
@@ -155,7 +155,7 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
               textAnchor={x > 990 ? 'end' : 'start'}
               fill={ink.label}
               fontSize="22"
-              stroke="#102330"
+              stroke={ink.ground}
               strokeWidth="4"
               paintOrder="stroke"
             >
@@ -163,7 +163,7 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
             </text>
           ))}
         </svg>
-        <div style={{ position: 'absolute', right: 30, top: 24, color: '#c5dcdd' }}>↑ 北</div>
+        <div style={{ position: 'absolute', right: 30, top: 24, color: ink.label }}>↑ 北</div>
         <div
           style={{
             position: 'absolute',
@@ -171,7 +171,7 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
             top: 56,
             width: 270,
             padding: 20,
-            background: 'linear-gradient(90deg,#112e3bf2,#112e3ba8 76%,transparent)',
+            background: `linear-gradient(90deg,${ink.ground}f2,${ink.ground}a8 76%,transparent)`,
             borderLeft: '1px solid '+ink.area,
           }}
         >
@@ -179,7 +179,7 @@ export function RouteOverview({ previous, stop, elapsed, media, rendering, index
           <h2>到{stop.label}</h2>
           <p>约 {(stop.walk.meters / 1000).toFixed(stop.walk.meters >= 10000 ? 1 : 2)} 公里</p>
           {roads.map((road, i) => (
-            <div key={i} style={{ color: Math.abs(progress - road.at) < 0.17 ? '#ffe0a5' : '#dbe6e6' }}>
+            <div key={i} style={{ color: Math.abs(progress - road.at) < 0.17 ? ink.label : ink.area }}>
               {road.name}
             </div>
           ))}

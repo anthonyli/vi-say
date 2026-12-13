@@ -183,9 +183,11 @@ class Production(unittest.TestCase):
                 self.assertIn('vi-say/assets/production/dragon.png',names)
                 self.assertIn('vi-say/assets/remotion/package-lock.json',names)
                 self.assertIn('vi-say/assets/remotion/src/promo.jsx',names)
-                for asset in ('city-motion.jsx', 'relief-lights.js', 'terrain/national-terrain-data.js'):
+                for asset in ('city-motion.jsx', 'relief-lights.js', 'terrain/national-terrain-data.js',
+                              'starlight.jsx', 'district-projection.js', 'local-map-style.json'):
                     self.assertIn('vi-say/assets/city-story/'+asset,names)
                 self.assertIn('vi-say/scripts/city_motion.py',names)
+                self.assertIn('vi-say/scripts/city_starlight.py',names)
                 self.assertEqual({Path(n).parts[0] for n in names},{'vi-say'})
                 self.assertIn('name: vi-say',z.read('vi-say/SKILL.md').decode())
                 self.assertEqual(z.read('vi-say/LICENSE'),(Path(__file__).resolve().parents[2]/'LICENSE').read_bytes())

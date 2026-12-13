@@ -392,11 +392,20 @@ def build_review(plan_file, output):
         duration = credits['end']
     output = output.resolve()
     labels = [plan['title'], *(shot['label'] for shot in shots)]
+    # Very short cues retain the flight rather than flashing three unreadable views.
+    starlight = not shots[0].get('introFile') and shots[0]['end'] >= 3
+    if starlight:
+        labels.extend(p['name'] for p in config['places'])
+        labels.extend(s['name'] for s in config['series'])
+        labels.append(config['series'][-1].get('nameEn', ''))
+    if starlight or model:
+        labels.extend(f['properties'].get('name', '') for f in config['districts']['features'])
     for group in reveals:
         labels.extend([group['title'], *(item['text'] for item in group['items'])])
     if model:
         labels.extend(stop['label'] for stop in model['stops'])
         labels.extend(stop['shortLabel'] for stop in model['stops'] if stop.get('shortLabel'))
+        labels.extend(stop['labelEn'] for stop in model['stops'] if stop.get('labelEn'))
         if any(stop.get('stableRoute') for stop in model['stops']):
             street_map = model.get('streetMap') or previous_street_map(output, config['currentId'])
             if street_map:
@@ -427,9 +436,12 @@ def build_review(plan_file, output):
         tmp = Path(tmp)
         data = tmp/'build.json'
         media = [[str(p), name] for p,name in assets.items()]
+        if starlight:
+            from city_starlight import prepare_starlight
+            shots[0]['starlight'], layers = prepare_starlight(config, model['stops'] if model else [], tmp)
+            media.extend(layers)
         if model:
             from city_motion import contour_texture, overview_maps, stable_route_map, transfer_panoramas
-            street_texture = texture
             if model['terrain'].get('surface') != 'contour':
                 texture = contour_texture(model['terrain'], texture, config['districts'], tmp)
             model['terrain']['surface'] = 'contour'
@@ -437,7 +449,7 @@ def build_review(plan_file, output):
             media.extend(transfer_panoramas(model, (base / route_file).parent))
             media.extend(approved_views)
             street_map = model.get('streetMap')
-            street_assets = stable_route_map(model, street_texture, tmp)
+            street_assets = stable_route_map(model, texture, tmp)
             media.extend(street_assets)
             if street_map and street_assets:
                 doc['streetMap'] = dict(street_map, image=street_assets[0][1])

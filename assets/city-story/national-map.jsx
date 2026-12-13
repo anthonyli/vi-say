@@ -6,8 +6,9 @@ import * as T from 'three';
 // Both live in a plain JS module as base64, so esbuild and Remotion's webpack bundle them the same way
 // and the preview works from file:// where fetch and cross-origin WebGL textures fail.
 import {terrainImage, demBase64} from './terrain/national-terrain-data.js';
-import ink from './local-map-style.json';
+import {routeInk} from './route-palette.js';
 
+const ink = routeInk.local;
 const width = 1280, height = 720;
 const COLS = 641, ROWS = 521, RELIEF = 4100;
 const dem = new Uint16Array(Uint8Array.from(atob(demBase64), c => c.charCodeAt(0)).buffer);
@@ -52,27 +53,27 @@ function makeScene(canvas, map, leg) {
   const assets = terrainAssets();
   const renderer = new T.WebGLRenderer({canvas, antialias: true});
   renderer.setSize(width, height, false);
-  renderer.setClearColor(0x112a36);
+  renderer.setClearColor(ink.ground);
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(39, width / height, .02, 400);
-  const sun = new T.DirectionalLight(0xe3f3fa, 2.1);
-  sun.position.set(-18, 15, -13);
-  scene.add(new T.HemisphereLight(0xf3ffff, 0x637c81, 1.65), sun);
 
-  // Follow the actual DEM and relief image when drawing the luminous contours.
+  // The oblique light follows DEM normals, lifting ridges without bleaching the lowlands.
   const landMaterial = new T.ShaderMaterial({
     uniforms: {relief: {value: assets.texture}, contourFrequency: {value: leg ? 110 : 18}},
     vertexShader: `
       varying vec2 terrainUV;
       varying float altitude;
+      varying vec3 terrainNormal;
       void main() {
         terrainUV = uv;
         altitude = position.y;
+        terrainNormal = normal;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
       varying vec2 terrainUV;
       varying float altitude;
+      varying vec3 terrainNormal;
       uniform sampler2D relief;
       uniform float contourFrequency;
       void main() {
@@ -83,17 +84,21 @@ function makeScene(canvas, map, leg) {
         float spacing = max(fwidth(reliefLine), .015);
         float contour = 1. - smoothstep(0., spacing, abs(fract(reliefLine + .5) - .5));
         contour *= smoothstep(.005, .07, altitude) * (1. - smoothstep(.25, 1., spacing));
-        vec3 color = mix(vec3(.025,.08,.13), vec3(.08,.47,.55), light);
-        gl_FragColor = vec4(color + contour * vec3(.025,.20,.26), 1.);
+        float sidelight = dot(normalize(terrainNormal), normalize(vec3(.44,.26,-.69)));
+        float slope = clamp(1. - terrainNormal.y, 0., 1.);
+        vec3 color = mix(vec3(.026,.057,.15), vec3(.244,.468,.848), pow(light, 1.28));
+        color += clamp(sidelight - .23, -.55, .74) * vec3(.38,.42,.53) * (.33 + .67 * smoothstep(0.,.06,slope));
+        color += vec3(.52,.46,.34) * smoothstep(.62,.95,sidelight) * smoothstep(.15,.8,altitude);
+        gl_FragColor = vec4(color + contour * vec3(.12,.14,.21), 1.);
       }`,
   });
   const land = new T.Mesh(assets.geometry, landMaterial);
   land.visible = assets.loaded;
   scene.add(land);
-  const floor = new T.Mesh(new T.PlaneGeometry(350, 350), new T.MeshBasicMaterial({color: 0x17303b}));
+  const floor = new T.Mesh(new T.PlaneGeometry(350, 350), new T.MeshBasicMaterial({color: 0x020719}));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -.16;
-  const grid = new T.GridHelper(240, 120, 0x28444d, 0x203e49);
+  const grid = new T.GridHelper(240, 120, 0x182955, 0x0b1937);
   grid.position.y = -.14;
   scene.add(floor, grid);
 
@@ -120,7 +125,7 @@ function makeScene(canvas, map, leg) {
     for (const [outer] of polygons) {
       const edge = new T.LineLoop(
         new T.BufferGeometry().setFromPoints(outer.map(p => place(p, lift + .03))),
-        new T.LineBasicMaterial({color: 0xd2fff0, depthTest: false}));
+        new T.LineBasicMaterial({color: 0xeaf6ff, depthTest: false}));
       edge.renderOrder = 3;
       group.add(edge);
     }
@@ -158,20 +163,29 @@ function makeScene(canvas, map, leg) {
   if (!leg) stops.forEach((s, i) => {
     const shapes = regions.has(s.id) ? [regions.get(s.id)] : i === last ? map.districts.features : [];
     for (const f of shapes) {
-      const group = drape(f, i === last ? ink.area : 0x58ead4, .065);
+      const group = drape(f, i === last ? ink.area : 0x83b7ff, .065);
       if (i === last) currentShapes.push(group);
     }
   });
-  for (let i = 1; i < last; i++) surfaceLine(stops[i - 1].coords, stops[i].coords, 0xa5e7d8, .105);
+  for (let i = 1; i < last; i++) surfaceLine(stops[i - 1].coords, stops[i].coords, routeInk.history, .105);
   const distance = Math.max(1, departure.distanceTo(arrival));
   const mid = departure.clone().lerp(arrival, .5);
   mid.y = Math.max(departure.y, arrival.y) + Math.min(4, distance * .15) + .3;
   const curve = new T.QuadraticBezierCurve3(departure, mid, arrival);
-  const flight = new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(120)),
-    new T.LineDashedMaterial({color: 0x9df8ff, dashSize: distance / 55, gapSize: distance / 100}));
+  const segments = 120, sides = 8;
+  const flight = new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(segments)),
+    new T.LineDashedMaterial({color: routeInk.flight, dashSize: distance / 55, gapSize: distance / 100}));
   flight.computeLineDistances();
   scene.add(flight);
-  const light = new T.Mesh(new T.SphereGeometry(.08, 12, 8), new T.MeshBasicMaterial({color: 0xedffff}));
+  // Keep only the head of the flight luminous. The dashed track remains behind it.
+  const comet = !leg && last > 0 && new T.Mesh(
+    new T.TubeGeometry(curve, segments, distance * .0039, sides, false),
+    new T.MeshBasicMaterial({color: 0xc8e4ff, depthTest: false, transparent: true, opacity: .88}));
+  if (comet) {
+    comet.renderOrder = 7;
+    scene.add(comet);
+  }
+  const light = new T.Mesh(new T.SphereGeometry(.08, 12, 8), new T.MeshBasicMaterial({color: routeInk.highlight}));
   scene.add(light);
   if (leg) for (const [i, point] of points.entries()) {
     const pin = new T.Mesh(new T.SphereGeometry(.009,16,8), new T.MeshBasicMaterial({color:i ? ink.label : ink.area,depthTest:false}));
@@ -184,7 +198,14 @@ function makeScene(canvas, map, leg) {
       land.visible = assets.loaded;
       const approach = ease(progress / .38), travel = ease((progress - .36) / .38), settle = ease((progress - .72) / .24);
       curve.getPoint(travel, light.position);
-      flight.geometry.setDrawRange(0, last ? Math.floor(120 * travel) + 1 : 0);
+      const head = Math.floor(segments * travel);
+      flight.geometry.setDrawRange(0, last ? head + 1 : 0);
+      if (comet) {
+        const tail = Math.max(0, head - 14);
+        comet.visible = travel > 0 && travel < 1;
+        // Each tube section has two indexed triangles per side.
+        comet.geometry.setDrawRange(tail * sides * 6, (head - tail) * sides * 6);
+      }
       light.visible = !!last && progress >= .36;
       currentShapes.forEach(group => {group.visible = !last || travel > .99;});
       focus.copy(center).lerp(departure, approach).lerp(light.position, travel).lerp(arrival, settle);
@@ -200,15 +221,15 @@ function makeScene(canvas, map, leg) {
       camera.position.copy(focus).add(view);
       camera.lookAt(focus);
       renderer.render(scene, camera);
-      const occupied = [];
+      const occupied = leg ? [{left: 0, top: 0, right: 110 + stops.reduce((w, s) => w + s.name.length * 27, 0), bottom: 74}] : [];
       for (let i = labels.length - 1; i >= 0; i--) {
         const label = labels[i], p = points[i].clone().project(camera);
         label.style.display = 'none';
         if ((!leg && i === last && last && travel < .99) || p.z > 1 || p.z < -1) continue;
         const x = (p.x + 1) * width / 2, y = (1 - p.y) * height / 2;
-        const size = stops[i].name.length * 20 + 6;
-        for (const [dx, dy] of [[5, -24], [6, 4], [-size - 5, -25], [-size - 5, 6]]) {
-          const left = x + dx, top = y + dy, right = left + size, bottom = top + 24;
+        const size = stops[i].name.length * 24 + 6;
+        for (const [dx, dy] of [[5, -30], [6, 4], [-size - 5, -30], [-size - 5, 6]]) {
+          const left = x + dx, top = y + dy, right = left + size, bottom = top + 26;
           if (left < 8 || right > width - 8 || top < 12 || bottom > height - 115) continue;
           if (occupied.some(b => left < b.right + 4 && right > b.left - 4 && top < b.bottom + 3 && bottom > b.top - 3)) continue;
           occupied.push({left, top, right, bottom});
@@ -258,7 +279,10 @@ export function NationalMap({map, elapsed, duration, leg}) {
   }, [map, leg, elapsed, duration]);
   return <>
     <canvas ref={canvas} data-national-map="3d" style={{width: '100%', height: '100%'}}/>
+    <div style={{position: 'absolute', inset: 0, pointerEvents: 'none',
+      background: 'linear-gradient(0deg,#03101dbb,transparent 28%)'}}/>
     <div ref={labels}>{(leg || map.series.slice(0, map.series.findIndex(s => s.id === map.currentId) + 1)).map(s =>
-      <span key={s.id} style={{position: 'absolute', fontSize: 19, color: '#ddfffb', textShadow: '0 1px 4px #09232b'}}>{s.name}</span>)}</div>
+      <span key={s.id} style={{position: 'absolute', fontSize: 22, fontWeight: 600, letterSpacing: 1.2,
+        lineHeight: '26px', whiteSpace: 'nowrap', color: '#fff', textShadow: '0 1px 5px #061425,0 0 3px #061425'}}>{s.name}</span>)}</div>
   </>;
 }

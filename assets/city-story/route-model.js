@@ -189,7 +189,7 @@ function jitter(baseHex, seed, hueRange, lightRange) {
 }
 const centroids = [];
 const roofEdges = [];
-const streetRoofs = [0x36738b,0x417d93,0x538ba3,0x40778c,0x647e9c,0x49849b,0x648b9d];
+const streetRoofs = [0x3c6097,0x456eac,0x507bc1,0x426aa7,0x607fb0,0x4d73b0,0x6390c7];
 for (const [height, poly, holes=[]] of data.buildings) {
   const landmark = places.find((l) => inside(l.xz, poly));
   const p = poly;
@@ -198,7 +198,8 @@ for (const [height, poly, holes=[]] of data.buildings) {
   const y = alt(...p[0]) + 0.1,
     top = y + (data.streetDetail ? Math.max(.36,Math.min(12,height*.087)) : Math.max(1.05, Math.min(12, height * 0.23)));
   const seed = footprintSeed(p);
-  const roofColor = contour ? (landmark ? ink.area : data.streetDetail ? streetRoofs[Math.abs(Math.round(seed*101))%streetRoofs.length] : ink.roof) : landmark ? 0x3fc2bd : jitter(0xf1ead8, seed, 0.02, 0.07);
+  const roofColor = landmark ? ink.area : !contour ? jitter(0xf1ead8, seed, 0.02, 0.07)
+    : data.streetDetail ? streetRoofs[Math.abs(Math.round(seed*101))%streetRoofs.length] : ink.roof;
   const rings=[p,...holes];
   const roof = rings.flat().map(([x,z])=>[x,top,z]);
   const contourRing = ring=>ring.map(([x,z])=>new T.Vector2(x,z));
@@ -209,8 +210,8 @@ for (const [height, poly, holes=[]] of data.buildings) {
   for (const ring of rings) for (let a = 0; a < ring.length; a++) {
     const b = (a + 1) % ring.length;
     const [x,z]=ring[a], [nx,nz]=ring[b];
-    const c = contour ? (data.streetDetail ? (nx-x>nz-z ? 0x2c536c : 0x1d3e54) : ink.street) : landmark
-        ? 0x2f9d97
+    const c = contour ? (data.streetDetail ? (nx-x>nz-z ? 0x2c487c : 0x162f59) : ink.street) : landmark
+        ? ink.roof
         : jitter(nx>x ? 0xaab8a9 : 0x7f9690, seed + a, 0.025, 0.08);
     tri([x,y-.5,z], [x,top,z], [nx,top,nz], c);
     tri([x,y-.5,z], [nx,top,nz], [nx,y-.5,nz], c);
@@ -219,7 +220,7 @@ for (const [height, poly, holes=[]] of data.buildings) {
 }
 const edgeGeometry=new T.BufferGeometry();
 edgeGeometry.setAttribute('position',new T.Float32BufferAttribute(roofEdges,3));
-const edgeMesh=new T.LineSegments(edgeGeometry,new T.LineBasicMaterial({color:0x83adbc,transparent:true,opacity:.36,toneMapped:false}));
+const edgeMesh=new T.LineSegments(edgeGeometry,new T.LineBasicMaterial({color:ink.boundary,transparent:true,opacity:.36,toneMapped:false}));
 if(roofEdges.length) scene.add(edgeMesh);
 // Cast short directional contact shadows on the model terrain.
 for (const [, poly] of data.buildings) {
@@ -260,7 +261,7 @@ if (data.streetDetail) {
   for (const ring of network?.water || []) {
     const points = ring.map(([x,z])=>new T.Vector2(x,z));
     for (const triangle of T.ShapeUtils.triangulateShape(points,[])) {
-      tri(...triangle.map(i => [points[i].x,alt(points[i].x,points[i].y)+.15,points[i].y]), 0x17617a);
+      tri(...triangle.map(i => [points[i].x,alt(points[i].x,points[i].y)+.15,points[i].y]), ink.water);
     }
   }
 }
