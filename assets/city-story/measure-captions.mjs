@@ -73,7 +73,7 @@ export async function checkCityEndingAndReveals() {
         const selector = '[data-city-credit-card="'+i+'"]';
         if (credits.roll) {
           const row='[data-credit-row="'+i+'"]';
-          const t=credits.start+(720+76+i*160-360)/68;
+          const t=credits.start+(720+76+i*160-360)/(credits.speed??68);
           await at(t,row,card.role+card.source);
           const firstY=document.querySelector(row)?.getBoundingClientRect().top;
           await at(t+.5,row,card.role+card.source);
@@ -130,16 +130,24 @@ export async function checkCityPictures() {
     issues.push(description+'（第 '+frame+' 帧）');
   };
   const loaded=img=>img?.complete && img.naturalWidth>0;
-  const opening=shots[0];
+  const {roam,introIndex=0}=window.viSayPreview.props;
+  const opening=shots[introIndex], offset=Math.ceil(opening.start*fps);
+  if (roam) {
+    await seek(0,()=>{
+      const audio=[...document.querySelectorAll('audio')].find(a=>a.currentSrc.endsWith('/narration.wav'));
+      return audio&&!audio.error&&audio.readyState>=2&&!audio.seeking&&audio.currentTime<.09&&
+        audio.duration+.01>=window.viSayPreview.props.captions.at(-1).end;
+    },'首帧旁白未加载或未覆盖全部口播');
+  }
   if (opening.starlight) {
-    const frames = opening.end * fps * (opening.particleColors ? .74 : 1);
+    const frames = (opening.end-opening.start) * fps * (opening.particleColors ? .74 : 1);
     const stars = mode => document.querySelector('[data-star-motion="'+mode+'"]');
-    await seek(0,()=>loaded(document.querySelector('[data-star-intro] img')) && stars('flight'),
+    await seek(offset,()=>loaded(document.querySelector('[data-star-intro] img')) && stars('flight'),
       '星空片头或星轨未就绪');
-    await seek(Math.floor(frames*.63),()=>loaded(document.querySelector('[data-city-outline]')) && stars('fall'),
+    await seek(offset+Math.floor(frames*.63),()=>loaded(document.querySelector('[data-city-outline]')) && stars('fall'),
       '市域灯光或落星未就绪');
     const names = [...opening.starlight.places,...opening.starlight.districts].filter(p=>p.label);
-    await seek(Math.floor(frames*.91),()=>{
+    await seek(offset+Math.floor(frames*.91),()=>{
       const nodes = [...document.querySelectorAll('[data-city-place]')];
       const bounds = document.querySelector('[data-city-lights]')?.getBoundingClientRect();
       return bounds && nodes.length===names.length && nodes.every(el=>{
@@ -157,8 +165,8 @@ export async function checkCityPictures() {
     },'开场未显示本期粒子图像');
   }
   if(opening.introFile){
-    const length=opening.introEnd ?? opening.end;
-    await seek(Math.ceil(length*fps)-1,()=>{
+    const length=(opening.introEnd ?? opening.end)-opening.start;
+    await seek(offset+Math.ceil(length*fps)-1,()=>{
       const video=[...document.querySelectorAll('video')].find(v=>v.currentSrc.split('#')[0].endsWith('/'+opening.introFile));
       return video?.readyState>=2 && !video.error && video.duration+0.001>=length &&
         Math.abs(video.currentTime-(Math.ceil(length*fps)-1)/fps)<.15;
@@ -172,6 +180,24 @@ export async function checkCityPictures() {
         (!row.name || layer.querySelector('[data-active-district]')?.getAttribute('data-active-district')===row.name) &&
         (!row.file || loaded(layer.querySelector('img')));
     },'区县图与旁白不符 '+row.name);
+  }
+  if(roam){
+    if(!document.querySelector('[data-start-tour]'))issues.push('正片缺少三维漫游入口');
+    for(const [i,s] of shots.entries()){
+      if(!s.roam)continue;
+      const stop=routeStops[s.station];
+      const span=(!s.model&&s.first===stop?.first)?stop.frames:s.last-s.first;
+      for(const at of [Math.floor(span*.2),Math.floor(span*.8)]){
+        await seek(s.first+at,()=>{
+          const video=document.querySelector('[data-city-layer="'+i+'"] video');
+          return video?.readyState>=2 && !video.error && video.currentSrc.split('#')[0].endsWith('/'+s.file)
+            && video.getBoundingClientRect().width>0 && video.checkVisibility({opacityProperty:true,visibilityProperty:true})
+            && (s.station==null || location.hash==='#route-'+s.station)
+            && Math.abs(video.currentTime-at/fps)<.15 && video.duration+.002>=(s.last-s.first)/fps;
+        },'正片三维机位未就绪 '+s.file);
+      }
+    }
+    return issues;
   }
   for(const [i,stop] of routeStops.entries()){
     if(stop.stableRoute){

@@ -288,6 +288,9 @@ def main():
     a = sub.add_parser('city-render', help='Render one full film from a numbered city review')
     a.add_argument('version', type=Path)
     a.add_argument('--output-dir', type=Path, required=True)
+    a = sub.add_parser('city-verify', help='Compare a finished MP4 to the selected frozen edition, including 3D frames and WAV')
+    a.add_argument('version', type=Path)
+    a.add_argument('movie', type=Path)
     a = sub.add_parser('city-poster', help='Prepare and record an ImageGen prompt with local landmark references')
     a.add_argument('project', type=Path)
     a.add_argument('brief', type=Path)
@@ -299,9 +302,26 @@ def main():
     a = sub.add_parser('city-check-script', help='Verify city coverage in the draft before recording')
     a.add_argument('plan', type=Path)
     a.add_argument('draft', type=Path, help='JSON with captions containing id and text')
-    a = sub.add_parser('city-review', help='Build an audible bilingual city preview from the final WAV and storyboard')
+    a = sub.add_parser('city-plan', help='Create a new full 3D episode with the current coverage, cue and route fields')
+    a.add_argument('city')
+    a.add_argument('--memory',action='store_true',help='Include an author-supplied memory and a later callback')
+    a.add_argument('--series',type=Path,help='本地系列资料目录，复用足迹和全国地图')
+    a.add_argument('--voice-only',action='store_true',help='用纯旁白对齐字幕，逐句检查终混里的旁白')
+    source = a.add_mutually_exclusive_group()
+    source.add_argument('--city-glb',type=Path,help='已和本期地形配准的街区模型，省略时按地形和建筑轮廓生成')
+    source.add_argument('--streets',type=Path,help='本地经纬度 GeoJSON，含 highway 道路、building 建筑，点的 name 和整数 stop 可排站。height 用米')
+    a.add_argument('--attribution',help='街区和高程的来源及署名，GeoJSON 也可在顶层用 attribution')
+    a.add_argument('--dem',type=Path,help='配合 --streets 的高程 JSON，bounds=[西,南,东,北]，gw/gh 列行数，dem 为从西北逐行向南的等距 Web Mercator 米高网格')
+    a.add_argument('--origin',nargs=2,type=float,metavar=('X','Z'),help='街区 GLB 中地块西北角的坐标')
+    a.add_argument('--output-dir',type=Path,required=True)
+    a = sub.add_parser('city-blender',help='Create an editable .blend using the actual saved camera samples')
+    a.add_argument('version',type=Path)
+    a.add_argument('--output',type=Path,required=True)
+    a = sub.add_parser('city-review', help='Build or preflight the synced 3D city episode')
     a.add_argument('plan', type=Path)
-    a.add_argument('--output-dir', type=Path, required=True)
+    choice=a.add_mutually_exclusive_group(required=True)
+    choice.add_argument('--output-dir', type=Path)
+    choice.add_argument('--check-only',action='store_true',help='Check the current city, timed route, GLBs, script and WAV before baking')
     a=sub.add_parser('init');a.add_argument('directory',type=Path);a.add_argument('--title',required=True);a.add_argument('--subtitle',required=True);a.add_argument('--series',default='小龙实战');a.add_argument('--preset',choices=PRESETS,default='comic');a.add_argument('--template',choices=TEMPLATES,default='story')
     a.add_argument('--prompt-file', type=Path, help='Save the original UTF-8 production brief in the new project')
     for name in ['covers','compile','render']:
@@ -355,6 +375,9 @@ def main():
         city = args.city or (args.ready / 'city-edition.json').is_file()
         print(publish(args.ready, args.output_dir, city=city, require_player=not (city or args.custom_layout)))
         return
+    if args.command == 'city-verify':
+        subprocess.run(['node',str(ROOT/'assets/city-story/render-city.mjs'),str(args.version),str(args.movie),'--verify'],check=True)
+        return
     if args.command == 'city-render':
         subprocess.run(['node',str(ROOT/'assets/city-story/render-city.mjs'),str(args.version),str(args.output_dir)],check=True)
         return
@@ -362,9 +385,24 @@ def main():
         from city_poster import prepare as city_poster
         print(json.dumps(city_poster(args.project, args.brief, args.ratio), ensure_ascii=False))
         return
+    if args.command == 'city-plan':
+        from city_plan import create
+        print(create(args.city,args.output_dir,memory=args.memory,series=args.series,
+                     city_glb=args.city_glb,origin=args.origin,dry=args.voice_only,
+                     streets=args.streets, attribution=args.attribution,elevation=args.dem))
+        return
+    if args.command == 'city-blender':
+        from city_blender import export
+        from preview_versions import selected_city_version
+        edition = selected_city_version(args.version)
+        if args.output.suffix.lower()!='.blend' or args.output.resolve().is_relative_to(edition):
+            raise ValueError('请指定冻结版目录以外的新 .blend 文件')
+        export(edition,args.output)
+        return
     if args.command == 'city-review':
         from city_production import build_review
-        print(build_review(args.plan, args.output_dir))
+        result=build_review(args.plan, args.output_dir,check_only=args.check_only)
+        print(json.dumps(result,ensure_ascii=False,indent=2) if args.check_only else result)
         return
     if args.command=='catalog':
         return subprocess.run(['node',str(ROOT/'assets/remotion/effects/catalog.mjs')]+(['--json'] if args.json else []),check=True)

@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {bundleForRender, loadRuntime} from './runtime.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export async function renderPreviewJobs(input, entry, jobs) {
+export async function renderPreviewJobs(input, entry, jobs, {publicFiles}={}) {
   // Resolve the version once, including callers using the backward-compatible flat URL.
   let timeline;
   try {
@@ -39,7 +39,8 @@ export async function renderPreviewJobs(input, entry, jobs) {
     // The render server serves regular files inside the bundle. Resolve shared
     // media and version variants before bundling the offline player.
     const publicDir = path.join(temporary, 'public');
-    await fs.cp(previewDir, publicDir, {recursive:true, dereference:true});
+    if (publicFiles) await fs.mkdir(publicDir);
+    else await fs.cp(previewDir, publicDir, {recursive:true, dereference:true});
     const serveUrl = await bundleForRender(runtime, {
       entryPoint: path.join(here, 'src/preview-render-entry.jsx'),
       publicDir, outDir: bundleDir,
@@ -49,6 +50,17 @@ export async function renderPreviewJobs(input, entry, jobs) {
         resolveLoader: {...config.resolveLoader, modules: [runtime.nodeModules, ...(config.resolveLoader?.modules ?? [])]},
       }),
     });
+    // Stage only the sealed composition's own files directly in the render server.
+    // GLBs and their inline JavaScript copies are only used by interactive controls.
+    if (publicFiles) {
+      const targetDir = path.join(bundleDir, 'public');
+      for (const name of publicFiles) {
+        const target = path.resolve(targetDir, name);
+        if (!target.startsWith(targetDir + path.sep)) throw Error('Invalid render asset path');
+        await fs.mkdir(path.dirname(target), {recursive: true});
+        await fs.copyFile(path.join(previewDir,name), target, fs.constants.COPYFILE_FICLONE);
+      }
+    }
     // Legacy custom previews use new URL('media/...', location.href), while
     // standard compositions use staticFile(). Support both without changing them.
     try { await fs.symlink(path.join(bundleDir, 'public', 'media'), path.join(bundleDir, 'media'), 'dir'); }

@@ -63,6 +63,9 @@ def create(baseline, output, roles, request, *, promote=False):
         publishing_copy = new['artifacts']['publishing_copy']
         if not publishing_copy.get('path'):
             publishing_copy['format'] = PUBLISHING_COPY_FORMAT
+        if doc.get('city_roam'):
+            from city_release import bind_render
+            bind_render(baseline, new)
     new['revision'] = {'baseline': str(baseline), 'sha256': digest(baseline),
                        'changed_roles': sorted(roles), 'request': request}
     if promote:

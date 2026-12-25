@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>城市全景</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #071427;
+      color: #fff6e6;
+      font: 15px system-ui;
+    }
+    main {
+      width: min(100vw, 177.78vh);
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      aspect-ratio: 16/9;
+      container-type: inline-size;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    nav,
+    aside,
+    footer {
+      position: absolute;
+      display: flex;
+      gap: 0.55cqw;
+      align-items: center;
+    }
+    nav {
+      top: 2.4%;
+      left: 32%;
+      width: 36%;
+      height: 11%;
+    }
+    nav button {
+      flex: 1;
+      height: 100%;
+      opacity: 0;
+    }
+    nav button:focus-visible {
+      opacity: 1;
+    }
+    aside {
+      right: 3%;
+      top: 4%;
+    }
+    footer {
+      bottom: 5%;
+      left: 3.5%;
+      right: 3.5%;
+    }
+    button,
+    select,
+    a {
+      border: 1px solid #ffffff45;
+      background: #0a1b2ce8;
+      color: #fff5e5;
+      border-radius: 5em;
+      padding: 0.78em 1em;
+      font: bold clamp(11px, 1.43cqw, 24px) system-ui;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    select {
+      max-width: 24%;
+    }
+    button:hover,
+    select:hover,
+    a:hover,
+    .primary {
+      background: #ffdfa5;
+      color: #0a1b2c;
+    }
+    #back {
+      margin-left: auto;
+    }
+    #error,
+    #loading {
+      position: absolute;
+      top: 40%;
+      text-align: center;
+      width: 100%;
+      pointer-events: none;
+    }
+    #error:not(:empty) ~ #loading {
+      display: none;
+    }
+    @media (max-width: 580px) {
+      aside {
+        right: 1%;
+        gap: 1px;
+      }
+      aside button {
+        padding: 0.4em;
+      }
+      footer > * {
+        padding: 0.5em;
+      }
+      footer {
+        left: 1%;
+        right: 1%;
+      }
+    }
+  </style>
+  <main>
+    <canvas width="1920" height="1080" aria-label="三维视图，可拖动旋转和滚轮缩放"></canvas>
+    <nav aria-label="景别"></nav>
+    <aside>
+      <button id="night">昼夜</button><button id="names">地名</button><button id="home">复位</button>
+    </aside>
+    <footer>
+      <button class="primary" id="run">开始漫游</button
+      ><select id="district" aria-label="选择区县" hidden></select
+      ><select id="stop" aria-label="选择站点"></select
+      ><select id="detail" aria-label="细看模型"></select
+      ><button id="view" hidden>切换机位</button><a id="back" href="./index.html">返回影片</a>
+    </footer>
+    <div id="error" role="alert"></div>
+    <div id="loading" role="status">正在载入三维场景</div>
+  </main>
+  <script>
+    if (parent !== window)
+      document.getElementById('back').onclick = (e) => {
+        e.preventDefault();
+        parent.postMessage('city:back', '*');
+      };
+    window.addEventListener('error', () => {
+      document.getElementById('error').textContent = '无法加载三维场景，请返回影片观看完整路线。';
+    });
+  </script>
+  <script src="./timeline.js"></script>
+  <script src="./media/roam-view.js"></script>
+</html>

@@ -3,11 +3,18 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export async function buildRoute(model, target, require, browser, city) {
+import {bakeRoam} from './bake-roam.mjs';
+export async function buildRoute(model, target, require, browser, city, doc) {
   const media = path.join(target, 'media');
   // file:// WebGL textures require a same-origin data URL. Keep it separate
   // from geometry so a route-only edit reuses the same texture blob.
   const textureFile = path.join(media, 'terrain-texture');
+  if(model.roam && model.cityAsset) {
+    const page=await browser.newPage({context:()=>null,logLevel:'error',indent:false,pageIndex:0,onBrowserLog:null,onLog:()=>{}});
+    try {await bakeRoam(target,doc,require,page,model.cityAsset)}
+    finally {await page.close()}
+    return;
+  }
   const texture = await fs.readFile(textureFile);
   const mime = texture[0] === 0x89 ? 'image/png' : texture[0] === 0xff ? 'image/jpeg' : null;
   if (!mime) throw Error('三维底图需要 PNG 或 JPEG');
@@ -59,6 +66,10 @@ export async function buildRoute(model, target, require, browser, city) {
       path.join(target, '城市模型.glb'),
       Buffer.from(await page.evaluate(() => window.exportCity()), 'base64'),
     );
+    if (model.roam) {
+      await bakeRoam(target,doc,require,page,model.cityAsset);
+      return;
+    }
     if (model.stops.some(stop => stop.cityPanorama?.file === 'city-wide-model.jpg')) {
       const wide = await page.evaluate(() => window.cityshot(0, 0));
       await fs.writeFile(path.join(media, 'city-wide-model.jpg'), Buffer.from(wide, 'base64'));

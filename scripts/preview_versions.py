@@ -110,11 +110,11 @@ def organize_city_files(root, version, temporary):
     """Keep the current city's browsing shortcuts separate from frozen version files."""
     groups = {
         '播放与试听': ('城市全景.html', '地名逐句试听.html'),
-        '字幕与文稿': ('口播稿.md', '中英双语字幕.srt', '英文字幕.srt'),
+        '字幕与文稿': ('口播稿.md', '口播稿.txt', '中英双语字幕.srt', '英文字幕.srt'),
         '资料与核对': ('前审说明.txt', '素材与资料来源.txt', '口播资料来源.md', '地形数据署名.md',
                     '城市前审核对.json', '镜头节奏.json'),
         '技术文件': ('city-composition.mjs', 'city-edition.json', 'player.js', 'timeline.js',
-                   '城市模型.glb', 'media'),
+                   '城市模型.glb', '运镜.json', '市区运镜.blend', '媒体说明.json', '三维库许可.txt', 'media'),
     }
 
     def redirect_page(target):
@@ -160,11 +160,20 @@ def organize_city_files(root, version, temporary):
         os.lchflags(latest, latest.lstat().st_flags | stat.UF_HIDDEN)
 
 
+def selected_city_version(version):
+    """A numbered city review cannot resolve to latest or to a different edition."""
+    requested = Path(version).name
+    if not re.fullmatch(r'v[1-9]\d*', requested):
+        raise ValueError('请选择已核对的 vN 城市前审')
+    version = Path(version).resolve(strict=True)
+    if version.name != requested:
+        raise ValueError('实际版本号与所选的 vN 城市前审不一致')
+    return version
+
+
 def share_city_version(version, output):
     """Write the portable copy from the immutable edition's file list, never the whole shared pool."""
-    version = Path(version).resolve(strict=True)
-    if not re.fullmatch(r'v[1-9]\d*', version.name):
-        raise ValueError('请选择已核对的 vN 城市前审')
+    version = selected_city_version(version)
     output = Path(output).resolve()
     if output.suffix.lower() != '.zip' or output.is_relative_to(version):
         raise ValueError('分享包须为版本目录外的 ZIP')
@@ -183,7 +192,17 @@ def share_city_version(version, output):
             raise ValueError('此版分享清单缺少媒体文件列表')
     if 'index.html' not in files:
         raise ValueError('此版分享清单缺少 index.html')
-    for entry in version.iterdir():
+    manifest=version/'delivery.json'
+    if edition.is_file() and manifest.is_file() and json.loads(manifest.read_text()).get('city_roam'):
+        from check_delivery import check
+        if not check(manifest)['complete']:
+            raise ValueError('交付清单与本版文件不一致')
+        files['city-edition.json']=file_hash(edition)
+        files['delivery.json']=file_hash(manifest)
+        entries=()
+    else:
+        entries=version.iterdir()
+    for entry in entries:
         if entry.name.startswith('.') or entry.name in ('media', 'delivery.json') or entry.suffix.lower()=='.zip':
             continue
         for file in ([entry] if entry.is_file() else entry.rglob('*')):

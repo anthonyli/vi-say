@@ -18,7 +18,7 @@ renderer.setPixelRatio(SCALE);
 renderer.setSize(W, H);
 const satellite = data.surface === 'satellite';
 const contour = data.surface === 'contour';
-const mappedTexture = satellite || contour;
+const mappedTexture = satellite || contour || data.surface === 'vector';
 const drawTerrain = mappedTexture ? (scene, view) => renderer.render(scene, view) : cityLights(renderer, W * SCALE, H * SCALE);
 const horizon = contour ? ink.ground : 0xc9d0ad;
 renderer.setClearColor(horizon);
@@ -196,7 +196,8 @@ for (const [height, poly, holes=[]] of data.buildings) {
   if (p.length < 3) continue;
   centroids.push([p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]);
   const y = alt(...p[0]) + 0.1,
-    top = y + (data.streetDetail ? Math.max(.36,Math.min(12,height*.087)) : Math.max(1.05, Math.min(12, height * 0.23)));
+    top = y + (data.metresPerUnit ? height / data.metresPerUnit
+      : data.streetDetail ? Math.max(.36,Math.min(12,height*.087)) : Math.max(1.05, Math.min(12, height * 0.23)));
   const seed = footprintSeed(p);
   const roofColor = landmark ? ink.area : !contour ? jitter(0xf1ead8, seed, 0.02, 0.07)
     : data.streetDetail ? streetRoofs[Math.abs(Math.round(seed*101))%streetRoofs.length] : ink.roof;
@@ -436,7 +437,7 @@ function addHouse(cx, cz, width, depth, theta, height, gable) {
   }
 }
 let houseCount = 0;
-if (roadList.length && !mappedTexture) {
+if (roadList.length && (!mappedTexture || window.cityModel.infill)) {
   const solid = new Map(),
     roadSamples = new Map(),
     placed = new Map();

@@ -46,11 +46,17 @@ try {
         }
       }
     }
-    const audio = [...document.querySelectorAll('audio')].find((a) =>
-      a.currentSrc.includes('narration.wav'),
-    );
-    if (!audio || audio.error || audio.readyState < 2) throw Error('解压后的旁白未成功加载');
-    return labels;
+    // The new scene can paint before the audio element finishes an asynchronous seek.
+    const end=performance.now()+2000;
+    do {
+      const audio = [...document.querySelectorAll('audio')].find((a) =>
+        a.currentSrc.includes('narration.wav'),
+      );
+      if (audio?.error) throw Error(audio.error.message);
+      if (audio?.readyState>=2&&!audio.seeking) return labels;
+      await new Promise(requestAnimationFrame);
+    } while(performance.now()<end);
+    throw Error('解压后的旁白未成功加载');
   });
   assert.deepEqual(visited, ['古桥', '钟楼']);
   if (process.argv.includes('--street')) {

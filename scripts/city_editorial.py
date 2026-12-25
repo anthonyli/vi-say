@@ -7,7 +7,8 @@ import wave
 from audit_speech_pauses import audit
 
 TOPICS = ('代表风景', '吃', '喝', '游玩', '特色区县与周边', '城名沿革', '人物与文艺', '地方诗文',
-          '历史文化遗产', '展馆与展品', '学校', '本地企业与产品', '城市发展', '政务与公共生活')
+          '历史文化遗产', '展馆与展品', '学校', '本地企业与产品', '城市发展', '公共生活')
+INVITATION = '下一站想看哪座城？把地名留在评论里。'
 
 
 def compact(text):
@@ -47,7 +48,8 @@ def script_coverage(plan, captions, ids):
     absent = [name for name in required if name.strip() not in spoken]
     if absent:
         raise ValueError('缺少必讲名称：' + '、'.join(absent))
-    missing = [key for key in TOPICS if key not in coverage]
+    missing = [key for key in TOPICS if key not in coverage and
+               not (key=='公共生活' and '政务与公共生活' in coverage)]
     if full and missing:
         raise ValueError('完整城市片缺少题材：' + '、'.join(missing))
 
@@ -77,8 +79,7 @@ def check_opening_invitation(plan, lines):
             raise ValueError(f'本期开场缺少已指定的内容：{phrase}')
     if plan.get('scope', 'full') != 'full':
         return
-    prompts = ['下一站想看哪座城？把地名留在评论里。',
-               '下一站想看哪座城市？把地名留在评论里。']
+    prompts = [INVITATION, INVITATION.replace('哪座城？','哪座城市？')]
     if 'opening_invitation' in plan:
         prompt = plan['opening_invitation']
         if not isinstance(prompt, str) or not compact(prompt):
@@ -198,7 +199,9 @@ def story_review(plan, captions, ids, shots, audio, seconds, characters=None):
     for span in spans.values():
         span['start'] = captions[span.pop('first')]['start']
         span['end'] = captions[span.pop('last')]['end']
-    if full and (len(shots) < 2 or shots[1]['kind'] == 'map'):
+    intro=next((i for i,s in enumerate(shots) if (s.get('map') or {}).get('mode')=='intro'),0)
+    after=intro+1
+    if full and (len(shots) <= after or shots[after]['kind'] == 'map'):
         raise ValueError('全国地图后接本城具体场景')
     if full and any(not str(s.get('credit') or '').strip() for s in shots if s['kind'] != 'map'):
         raise ValueError('完整城市片的实景或示意图须用 credit 登记作者与来源，供片尾详表使用')
@@ -208,7 +211,7 @@ def story_review(plan, captions, ids, shots, audio, seconds, characters=None):
         raise ValueError('完整城市片须指定 ending 的收尾旁白 cue 与简短出处 credits')
     report = dict(scope=scope, coverage=spans)
     if ending is None:
-        first_scene = shots[1]['start'] if len(shots)>1 else seconds
+        first_scene = shots[after]['start'] if len(shots)>after else seconds
         check_opening_invitation(plan, [c['text'] for c in captions if c['end'] <= first_scene])
         return reveals, None, report
     if not isinstance(ending, dict):
@@ -217,12 +220,15 @@ def story_review(plan, captions, ids, shots, audio, seconds, characters=None):
     outro_start = captions[first]['start']
     if full and (not first or any(span['end'] > outro_start for span in spans.values())):
         raise ValueError('片尾邀约应在正文题材讲完后')
-    opening_end = shots[1]['start'] if len(shots) > 1 else captions[0]['end']
+    opening_end = shots[after]['start'] if len(shots)>after else captions[0]['end']
     opening = [c['text'] for c in captions[:first] if c['start'] < opening_end]
     closing = [c['text'] for c in captions[first:]]
     check_opening_invitation(plan, [c['text'] for c in captions[:first] if c['end'] <= opening_end])
     if repeated_invitation(opening, closing):
         raise ValueError('片尾重复片头邀约，请从最后场景换一个观众能回答的问题')
+    if intro:
+        check_opening_invitation({**plan,'opening_mentions':[]}, [c['text'] for c in captions
+                                   if c['start']>=shots[intro]['start'] and c['end']<=opening_end])
     lines = ending.get('credits')
     if not isinstance(lines, list) or not 1 <= len(lines) <= 3 or any(
             not isinstance(s, str) or not s.strip() or len(s) > 40 for s in lines):
@@ -236,14 +242,16 @@ def story_review(plan, captions, ids, shots, audio, seconds, characters=None):
     if 'credit_cues' in ending:
         cues = ending['credit_cues']
         if not isinstance(cues, list) or len(cues) != len(lines):
-            raise ValueError('片尾每组署名须配一个实景照片镜头 cue')
+            raise ValueError('片尾每组署名须配一个照片或三维镜头 cue')
         pictures = {entry.get('cue'): shot['file'] for entry, shot in zip(plan['shots'], shots)
                     if shot['kind'] == 'image' and 'cue' in entry}
+        pictures.update({entry['cue']: shot['roamPoster'] for entry,shot in zip(plan['shots'],shots)
+                         if 'cue' in entry and shot.get('roamPoster')})
         cards = []
         for cue, line in zip(cues, lines):
             role, _, source = line.partition('　')
             if not isinstance(cue, str) or cue not in pictures or not role.strip() or not source.strip():
-                raise ValueError('电影片尾须指定照片 cue，署名使用“类别　出处”格式')
+                raise ValueError('电影片尾须指定照片或三维镜头 cue，署名使用“类别　出处”格式')
             cards.append(dict(file=pictures[cue], role=role.strip(), source=source.strip()))
         # One continuous roll across the photo dissolves. Leave time for the final baseline to exit.
         seconds = (720 + len(cards) * 160 + 76) / 68

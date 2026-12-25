@@ -33,6 +33,22 @@ def term_windows(cues, term):
     return list(windows.values())
 
 
+def listening_groups(cues, terms):
+    """Resolve listening links before baking any pictures, using the same text as the final page."""
+    if not isinstance(terms, (list, tuple)):
+        raise ValueError('terms 需要试听词数组')
+    groups = {}
+    for term in terms:
+        if not isinstance(term, str) or not term.strip():
+            raise ValueError('试听词不能为空')
+        term = term.strip()
+        matches = term_windows(cues, term)
+        if not matches:
+            raise ValueError(f'字幕中未找到「{term}」，请核对显示稿中的正字')
+        groups[term] = matches
+    return groups
+
+
 def export(document, output, audio=None, terms=()):
     settings = {**document, 'bilingual': True}
     duration = None
@@ -48,15 +64,7 @@ def export(document, output, audio=None, terms=()):
     if terms:
         if duration is None:
             raise ValueError('--term 需要 --audio 指向本版 WAV')
-        groups = {}
-        for term in terms:
-            term = term.strip()
-            if not term:
-                raise ValueError('试听词不能为空')
-            matches = term_windows(cues, term)
-            if not matches:
-                raise ValueError(f'字幕中未找到「{term}」，请核对显示稿中的正字')
-            groups[term] = matches
+        groups = listening_groups(cues, terms)
         files['地名逐句试听.html'] = listening_page(groups, audio, output, duration)
     output.mkdir(parents=True, exist_ok=True)
     for name, contents in files.items():

@@ -41,14 +41,15 @@ function Shot({shot, map, fps, hideLabel=false}) {
     ? 'scale('+(1.035+.055*travel)+') translateX('+((travel-.5)*1.8)+'%)'
     : 'translateX('+((travel-.5)*1.6)+'%) scale('+(.935+.045*travel)+')';
   return <AbsoluteFill style={{background:routeInk.local.ground,overflow:'hidden'}}>
+    {shot.roam && !isRendering && <Img src={media(shot.file+'.jpg',false)} style={{...full,position:'absolute'}}/>}
     {shot.introFile ? <Video muted src={media(shot.introFile,isRendering)} style={full}/> :
       shot.national3d ? <NationalMap map={map} elapsed={flightTime} duration={flight}/> :
       shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={flightTime} duration={flight}/> :
-      shot.kind === 'video' ? <Video muted {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={style}/> :
+      shot.kind === 'video' ? <Video muted {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={shot.roam?{...style,position:'absolute'}:style}/> :
       <Img data-photo-motion={shot.pictureEffect} src={media(shot.file,isRendering)} style={{...style,transform:motion}}/>}
     {shot.starlight && <Starlight layout={shot.starlight} elapsed={elapsed} duration={duration}
       city={map.series.at(-1)} asset={name=>media(name,isRendering)}/>}
-    {!hideLabel && (!shot.starlight || elapsed<duration*.42) &&
+    {!hideLabel && !shot.roam && (!shot.starlight || elapsed<duration*.42) &&
       <div style={{position:'absolute',top:34,left:46,fontSize:25,textShadow:shadow}}>{shot.label}</div>}
   </AbsoluteFill>;
 }
@@ -80,7 +81,7 @@ function Junction({shot, prior, map, fps}) {
 // Key layers by shot for their entire lifetime, including the preload and outgoing frames.
 function SceneTrack({shots,index,map,fps,frame}) {
   return shots.map((shot,k)=>{
-    const from=Math.ceil(shot.start*fps), end=Math.ceil(shot.end*fps);
+    const from=shot.first??Math.ceil(shot.start*fps), end=shot.last??Math.ceil(shot.end*fps);
     const next=shots[k+1];
     const soft=s=>s && ['dissolve','feather'].includes(s.transition);
     const span=s=>Math.min(Math.max(2,Math.round(.9*fps)),Math.ceil(s.end*fps)-Math.ceil(s.start*fps));
@@ -123,7 +124,7 @@ function FilmCredits({credits, time, rendering}) {
       </AbsoluteFill>;
     })}
     {credits.roll && <div data-credit-roll="" style={{position:'absolute',top:0,left:75,right:75,textAlign:'center',
-      transform:'translateY('+(720-elapsed*68)+'px)',color:'#f3f5f4',textShadow:'0 2px 8px #071118'}}>
+      transform:'translateY('+(720-elapsed*(credits.speed??68))+'px)',color:'#f3f5f4',textShadow:'0 2px 8px #071118'}}>
       <div style={{height:76,fontSize:24,letterSpacing:7,color:'#c8ddd9'}}>素材出处</div>
       {credits.cards.map((card,i)=><div key={i} data-credit-row={i} style={{height:160}}>
         <div style={{fontSize:23,letterSpacing:4,color:'#add5ce',marginBottom:13}}>{card.role}</div>
@@ -154,19 +155,19 @@ function captionLine(text, keywords) {
   );
 }
 
-function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals=[], credits, imagesOnly=false}) {
+function CityFilm({shots, captions, map, fps, routeStops, roam, districtAtlas, reveals=[], credits, imagesOnly=false}) {
   const frame = useCurrentFrame(), time = frame/fps;
   const {isRendering} = useRemotionEnvironment();
-  const index = shots.findIndex(s => frame < Math.ceil(s.end*fps));
+  const index = shots.findIndex(s => frame < (s.last??Math.ceil(s.end*fps)));
   const shot = shots[index];
   const opening=shots[0];
-  const introEnd=opening.introEnd ?? 0;
+  const introEnd=roam ? 0 : opening.introEnd ?? 0;
   const blendSeconds=Math.min(.44,Math.max(0,introEnd-opening.end));
   const showTrack=time>=introEnd-blendSeconds;
   const Video=isRendering ? OffthreadVideo : Html5Video;
   const particleStart=opening.end*.74;
   const particleProgress=(time-particleStart)/(opening.end-particleStart);
-  const onRoute = !!(shot && routeStops?.length && time >= routeStops[0].start);
+  const onRoute = !!(!roam && shot && routeStops?.length && time >= routeStops[0].start);
   const cue = captionAtTime(captions,time);
   const group = reveals.find(g => time>=g.start && time<g.end);
   const showCredits = !imagesOnly && credits && time>=credits.start;
@@ -174,7 +175,7 @@ function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals
   const landing = onRoute && index===1 && opening.starlight && routeStops[0].stableRoute && !district
     ? Math.min(1,(time-opening.end)/Math.min(.62,routeStops[0].flightSeconds)) : 1;
   return <AbsoluteFill style={{background:routeInk.local.ground,color:'white',overflow:'hidden',fontFamily:'system-ui,sans-serif'}}>
-    {!imagesOnly && <Html5Audio src={media('narration.wav',isRendering)}/>}
+    {!imagesOnly && <Html5Audio pauseWhenBuffering src={media('narration.wav',isRendering)}/>}
     {showTrack && onRoute && !district && !showCredits && shot.presentation!=='full-photo' && <CityRoute time={time} stops={routeStops} fps={fps} shot={shot} prior={shots[index-1]} shots={shots} index={index} rendering={isRendering} media={media} Shot={Shot} map={map} districtAtlas={districtAtlas} credits={credits}/>}
     {showTrack && shot && !onRoute && !showCredits && <SceneTrack shots={shots} index={index} frame={frame} map={map} fps={fps}/>}
     {time<introEnd && <Video data-city-approved-intro="" muted src={media(opening.introFile,isRendering)}
@@ -195,7 +196,7 @@ function CityFilm({shots, captions, map, fps, routeStops, districtAtlas, reveals
     </AbsoluteFill>}
     {district && <DistrictAtlas atlas={districtAtlas} row={district} map={map} media={media} rendering={isRendering}/>}
     {!imagesOnly && group?.style === 'place-name' && !showCredits && <>
-      {shot.kind !== 'map' && <AbsoluteFill style={{background:'linear-gradient(90deg,rgba(25,17,11,.68),transparent 62%)'}}/>}
+      {shot.kind !== 'map' && <AbsoluteFill style={{background:shot.roam?'linear-gradient(90deg,rgba(7,23,43,.78),transparent 35%)':'linear-gradient(90deg,rgba(25,17,11,.68),transparent 62%)'}}/>}
       <div data-city-reveal="" style={{position:'absolute',...(shot.kind === 'map' ? {right:72,bottom:150,textAlign:'right'} : {left:76,top:222}),
         color:'#fff9ef',textShadow:'0 2px 6px #261b16, 0 1px 2px #221b16'}}>
         {group.title && <div style={{fontSize:25,fontWeight:600,letterSpacing:2}}>{group.title}</div>}

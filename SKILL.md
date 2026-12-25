@@ -16,7 +16,7 @@ metadata:
 | 视频类型 | 用户想看到什么 |
 |---|---|
 | [录屏精剪与素材配音](references/routes/recorded.md) | 剪现有视频、删口头禅、加提示，或给无声录屏配音。先看画面、听原片。 |
-| [城市人文片](references/routes/city-story.md) | 从地名、历史和本地生活讲一座城，或续改已有城市片。 |
+| [城市人文片](references/routes/city-story.md) | 默认沿三维路线讲一座城的历史和生活，先做有声 HTML 漫游，再从选定版出片。 |
 | [GitHub 项目介绍](references/routes/github.md) | 介绍开源项目的价值、用法与适用人群，展示真实界面，标明当日 Star 数。 |
 | [产品演示与教程](references/routes/product.md) | 跟着真实界面完成一件事，看清操作与结果。 |
 | [官网与品牌宣传片](references/routes/promotional.md) | 为主页、品牌或新品做短片，突出一个卖点和下一步行动，可无口播。可选[掌机、像素和机械按键动效](references/tools/promo-motion.md)。 |

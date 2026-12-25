@@ -117,17 +117,19 @@ def leg_steps(path, roads, meters, near=6.0, keep=5, gap=25.0, unnamed='沿途�
     return dict(meters=int(round(total * meters / 10.0)) * 10, steps=steps)
 
 
-def load_route(base, filename, shots, cue_starts, fps):
+def load_route(base, filename, shots, cue_starts, fps, *, spec=None):
     path = (base / filename).resolve()
     read = lambda p: json.loads(p.read_text(encoding='utf-8-sig'))
-    spec = read(path)
+    roam = spec is not None
+    if spec is None:
+        spec=read(path)
     route_dir = path.parent
     terrain = read(path.parent / spec['terrain'])
-    annotations = read(path.parent / spec['annotations'])
-    texture = (path.parent / spec['texture']).resolve(strict=True)
-    camera = spec.get('routeCamera', 'stable')
-    if camera not in ('stable', 'cinematic'):
-        raise ValueError('routeCamera 须为 stable 或 cinematic')
+    annotations = {} if roam and not spec.get('annotations') else read(path.parent / spec['annotations'])
+    texture = None if roam and spec.get('city_glb') else (path.parent / spec['texture']).resolve(strict=True)
+    camera = spec.get('routeCamera', 'roam' if roam else 'stable')
+    if camera not in ('stable', 'cinematic', 'roam'):
+        raise ValueError('routeCamera 须为 roam、stable 或 cinematic')
     stops = []
     if not str(spec.get('attribution', '')).strip():
         raise ValueError('三维模型需要底图、建筑和高程来源 attribution')
@@ -163,7 +165,8 @@ def load_route(base, filename, shots, cue_starts, fps):
         z = ((1-math.asinh(math.tan(math.radians(row['lat'])))/math.pi)*tiles/2-terrain['y'])*terrain['size']
         if not (0<=x<=terrain['w'] and 0<=z<=terrain['h']):
             raise ValueError(f"站点超出本市地形范围：{row['label']}")
-        stop = dict(row, start=start, range=row.get('range',100), flightSeconds=row.get('flightSeconds',4.2 if not stops else 1.3))
+        distance = 1200 if roam and spec.get('metric') else 100
+        stop = dict(row, start=start, range=row.get('range',distance), flightSeconds=row.get('flightSeconds',4.2 if not stops else 1.3))
         if not all(math.isfinite(stop[k]) and stop[k]>0 for k in ('range','flightSeconds')):
             raise ValueError('站点观察距离和飞行时长必须为正数')
         if type(stop.get('mapOnly', False)) is not bool:
@@ -198,7 +201,7 @@ def load_route(base, filename, shots, cue_starts, fps):
             raise ValueError(f"市区三维步行需要连接两站的路网或 road_legs：{stop['label']}")
         stop['walk'] = None if i == 0 else leg_steps(legs[i] or [points[i - 1], points[i]], annotations['roads'], meters)
         first = next(s for s in shots if s['start'] == stop['start'])
-        hold = 0 if stop.get('mapOnly') else .35
+        hold = 0 if roam or stop.get('mapOnly') else .35
         available = first['end'] - first['start'] - hold
         if i:
             seconds = stop['flightSeconds']
@@ -210,6 +213,8 @@ def load_route(base, filename, shots, cue_starts, fps):
             stop['flightSeconds'] = min(stop['flightSeconds'], available)
         if stop['flightSeconds'] > available + 1e-8 or stop['flightSeconds'] * fps < 2:
             raise ValueError(f"请缩短到站飞行或延长首镜以显示图片：{stop['label']}")
+        if roam and i and stop['flightSeconds'] < 1.2:
+            raise ValueError('跟拍时间太短，无法看清路线 '+stop['label'])
         stop['mapPoint'] = points[i]
         street_model = any(s.get('presentation') == 'street-model' and stop['start'] <= s['start'] < stop['end']
                            for s in shots)

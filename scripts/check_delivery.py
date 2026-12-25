@@ -87,6 +87,10 @@ def check(manifest, *, report_path=None):
         digest = h.hexdigest()
         if item.get('sha256') != digest:
             errors.append(f'{role}: SHA256 missing or changed')
+        if role == 'city_audit' and doc.get('city_roam'):
+            from city_release import check_render
+            if not check_render(items, path):
+                errors.append('city_audit: 城市正片与所选三维版本不一致')
         if role == 'publishing_copy' and item.get('format') == PUBLISHING_COPY_FORMAT:
             if path.name != '发布文案.txt':
                 errors.append('publishing_copy: expected 发布文案.txt')
@@ -216,7 +220,11 @@ def main(argv=None):
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
         if args.handoff and result['complete']:
-            for role, label in HANDOFF_LABELS.items():
+            labels = dict(HANDOFF_LABELS)
+            if json.loads(args.manifest.read_text(encoding='utf-8')).get('city_roam'):
+                labels.update(panorama='三维漫游', model='城市模型', blend='市区运镜工程',
+                              en='英文字幕', pronunciation='地名逐句试听', city_audit='成片核对')
+            for role, label in labels.items():
                 if role in paths:
                     print(f'- [{label}]({quote(str(paths[role]), safe="/:")})')
             print('\n文件检查通过。听审情况见本期实际记录。')

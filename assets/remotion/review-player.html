@@ -40,6 +40,25 @@
     .transport input[aria-label="进度"] { grid-column: 3 / -1; }
     .transport input[aria-label="音量"] { grid-column: 2 / 4; }
   }
+  body:has([data-roam]) {background:radial-gradient(ellipse at 30% 0,#173449,#071422 66%);min-height:100vh}
+  [data-roam] {--gold:#ffdda3;max-width:1240px}
+  [data-roam] h1 {font:600 clamp(20px,2.6vw,32px)/1.4 "Songti SC",serif;margin:10px 0 18px}
+  [data-roam] .stage {box-shadow:0 18px 65px #030d187a;outline:1px solid #ffffff20}
+  [data-roam] .play {background:var(--gold);min-width:0;padding:11px 22px}
+  [data-roam] .play small {display:none}
+  [data-orbit] {cursor:grab;touch-action:pan-y;user-select:none}
+  [data-orbit]:active {cursor:grabbing}
+  [data-orbit] .play {top:6%;left:unset;right:3%;transform:none;font-size:clamp(10px,1.2vw,16px);padding:.48em 1.06em}
+  [data-roam] .tour-bar {display:flex;align-items:center;gap:14px;color:var(--gold);font-size:13px}
+  .tour-bar strong {flex:1;letter-spacing:.1em}
+  .tour-bar a {color:inherit;text-decoration:none}
+  .tour-bar button,.inspect {border:1px solid #ffdda377;border-radius:24px;background:#0b1c2dec;color:#ffdda3;padding:.65em 1em;cursor:pointer}
+  .tour-tabs {position:absolute;top:4%;left:32%;height:8%;width:36%;display:flex;z-index:2}
+  .tour-tabs button {flex:1;opacity:0;cursor:pointer}
+  .tour-tabs button:hover,.tour-tabs button:focus-visible {opacity:.18;border-radius:2em}
+  .inspect {position:absolute;right:2.6%;bottom:5%;z-index:2}
+  [data-roam] .city-stops [aria-current],[data-roam] .transport button:first-child {background:var(--gold);color:#102435}
+  @media(max-width:600px){[data-roam] .tour-bar{font-size:11px;gap:6px}.inspect{font-size:10px;padding:.5em}}
 </style>
 <div id="root">正在打开预览…</div>
 <script defer src="./timeline.js"></script>

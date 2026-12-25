@@ -7,6 +7,7 @@ import {buildHtmlPreview} from '../remotion/html-preview.mjs';
 import {prepareRuntime} from '../remotion/runtime.mjs';
 import {sealEdition} from './edition.mjs';
 import {buildRoute} from './build-route.mjs';
+import {checkTour} from './check-roam.mjs';
 import {bakeTransitions} from './bake-transitions.mjs';
 import {checkCityEndingAndReveals, checkCityPictures, measureCityCaptions} from './measure-captions.mjs';
 
@@ -25,7 +26,7 @@ const {openBrowser} = require('@remotion/renderer');
 process.chdir(dir);
 const browser = await openBrowser('chrome', {chromiumOptions:{gl:process.platform==='darwin'?'angle':'swangle'},browserExecutable: process.env.REMOTION_BROWSER_EXECUTABLE});
 try {
-  if (model) await buildRoute(model, path.resolve(target), require, browser, doc.map.series.at(-1).name);
+  if (model) await buildRoute(model, path.resolve(target), require, browser, doc.map.series.at(-1).name, doc);
   const page = await browser.newPage({context: () => null, logLevel: 'error', indent: false,
     pageIndex: 0, onBrowserLog: null, onLog: () => {}});
   const failures = new Set();
@@ -34,6 +35,23 @@ try {
     await page.goto({url: previewUrl, timeout: 30000});
     for (const inspect of [measureCityCaptions, checkCityEndingAndReveals, ...(width===1280?[checkCityPictures]:[])]) {
       for (const issue of await page.evaluate(inspect)) failures.add(issue);
+    }
+    if (doc.roam) {
+      await page.goto({url: pathToFileURL(path.join(target, '城市全景.html')).href, timeout: 30000});
+      for (const issue of await page.evaluate(checkTour)) failures.add(issue);
+      const back = await page.evaluate(() => document.querySelector('#back').href);
+      await page.goto({url: back, timeout: 30000});
+      const expected = Number(new URL(back).hash.replace('#frame-', ''));
+      const returned = await page.evaluate(async (frame) => {
+        const until = performance.now() + 5000;
+        do {
+          await new Promise(requestAnimationFrame);
+          const seek = document.querySelector('input[aria-label="进度"]');
+          if (seek && +seek.value === frame && location.hash === '#route-0') return true;
+        } while (performance.now() < until);
+        return false;
+      }, expected);
+      if (!returned) failures.add('从三维漫游返回时影片进度不符');
     }
   }
   if (failures.size) throw new Error('请核对字幕安全区、分步画面和片尾：\n' + [...failures].join('\n'));
