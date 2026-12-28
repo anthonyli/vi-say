@@ -254,8 +254,19 @@ def check_player_layout(directory):
         raise ValueError('player.js 缺少公共播放控件或字幕导航，请用 buildHtmlPreview 重新生成预览。')
 
 
-def publish(ready, root, *, city=False, require_player=False):
+def publish(ready, root, *, city=False, require_player=False, disposable_city_stage=False):
+    """Publish a snapshot. Editable inputs always keep their own inodes.
+
+    Only the city compiler owns a throwaway, completed review directory.
+    Once all writers have exited it can hand over its private files instead
+    of briefly allocating another copy of every large video and model.
+    """
     ready, root = Path(ready).resolve(), Path(root).resolve()
+    if disposable_city_stage and not (
+        ready.name == 'review' and ready.parent.name.startswith('.city-review-')
+        and ready.parent.parent == root.parent and (ready / 'city-edition.json').is_file()
+    ):
+        raise ValueError('Expected a disposable city compiler staging directory')
     if not (ready / 'index.html').is_file():
         raise ValueError('Missing preview index.html')
     if require_player:
@@ -280,7 +291,8 @@ def publish(ready, root, *, city=False, require_player=False):
             pool.mkdir(exist_ok=True)
             artifacts = {}
             entry_roles = {'index.html': 'preview', 'player.js': 'player', 'timeline.js': 'timeline'}
-            for source in ready.rglob('*'):
+            # Handing over a new file changes its parent directory.
+            for source in list(ready.rglob('*')):
                 relative = source.relative_to(ready)
                 dest = stage / relative
                 if source.is_symlink():
@@ -298,9 +310,14 @@ def publish(ready, root, *, city=False, require_player=False):
                         # Only new bytes are copied to storage. Pool inodes are independent
                         # of editable project files, and shared links are read-only.
                         candidate = Path(temp) / 'asset'
-                        src.seek(0)
-                        with candidate.open('wb') as dst:
-                            shutil.copyfileobj(src, dst, 1024 * 1024)
+                        info = os.fstat(src.fileno())
+                        if (disposable_city_stage and info.st_nlink == 1
+                                and stat.S_ISREG(info.st_mode) and info.st_dev == stage.stat().st_dev):
+                            source.rename(candidate)
+                        else:
+                            src.seek(0)
+                            with candidate.open('wb') as dst:
+                                shutil.copyfileobj(src, dst, 1024 * 1024)
                         candidate.chmod(0o444)
                         candidate.rename(blob)
                 os.link(blob, dest)

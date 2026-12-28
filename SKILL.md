@@ -4,7 +4,7 @@ description: 制作或修订城市人文片、GitHub 项目介绍、产品演示
 license: Apache-2.0
 metadata:
   author: Anthony Li
-  version: "0.0.18"
+  version: "0.0.19"
 ---
 
 # vi-say
@@ -16,7 +16,7 @@ metadata:
 | 视频类型 | 用户想看到什么 |
 |---|---|
 | [录屏精剪与素材配音](references/routes/recorded.md) | 剪现有视频、删口头禅、加提示，或给无声录屏配音。先看画面、听原片。 |
-| [城市人文片](references/routes/city-story.md) | 默认沿三维路线讲一座城的历史和生活，先做有声 HTML 漫游，再从选定版出片。 |
+| [城市人文片](references/routes/city-story.md) | 新城市用 [city-plan](references/tools/city-production.md#配音前核对完整稿) 建项。全程三维漫游，金色飞弧对切三件实物，俯瞰主城再落到街巷。讲历史、小吃、大学、博物馆与馆藏、诗人作品和代表人物。按系列参考片实测字速和换气。先给可互动的全景和特色场景，再用 Blender Cycles 精渲建筑，逐景对照后交付有声 HTML。 |
 | [GitHub 项目介绍](references/routes/github.md) | 介绍开源项目的价值、用法与适用人群，展示真实界面，标明当日 Star 数。 |
 | [产品演示与教程](references/routes/product.md) | 跟着真实界面完成一件事，看清操作与结果。 |
 | [官网与品牌宣传片](references/routes/promotional.md) | 为主页、品牌或新品做短片，突出一个卖点和下一步行动，可无口播。可选[掌机、像素和机械按键动效](references/tools/promo-motion.md)。 |

@@ -7,7 +7,8 @@ import math
 import struct
 import wave
 
-from city_editorial import check_forbidden_mentions, compact, cue_index
+from city_editorial import SERIES_SUBJECTS, check_forbidden_mentions, check_series_subjects, compact, cue_index
+from city_scale import measure
 
 
 def intro_at(shots):
@@ -19,6 +20,23 @@ def intro_at(shots):
 
 def frame(t, fps):
     return math.ceil(t * fps - 1e-8)
+
+
+def credit_tracks(credits, shots, fps):
+    """Replay the source camera behind the roll, including the outgoing dissolve."""
+    cards = (credits or {}).get('cards', [])
+    if not cards:
+        return
+    tracks = {s['roamPoster']: i for i, s in enumerate(shots) if s.get('roam') and s.get('roamPoster')}
+    for i, card in enumerate(cards):
+        if card['file'] not in tracks:
+            continue
+        credits['dissolve'] = .65
+        start = credits['start'] + i * credits['secondsPerCard']
+        stop = min(credits['end'], start + credits['secondsPerCard'] + credits['dissolve'])
+        first = frame(start, fps)
+        card.update(video=f'credits-{i}.mp4', shot=tracks[card['file']], first=first,
+                    frames=frame(stop, fps) - first)
 
 
 def route_spec(plan, base):
@@ -34,11 +52,21 @@ def route_spec(plan, base):
     return spec
 
 
+def check_stills(plan):
+    if type(plan.get('allow_stills', False)) is not bool:
+        raise ValueError('allow_stills 请用 true 或 false')
+    if plan.get('scope', 'full') == 'full' and not plan.get('allow_stills') and any(
+        'image' in s for s in plan['shots']
+    ):
+        raise ValueError('完整三维漫游默认使用三维场景，请将图片镜头换成模型；明确要求实拍图版时设 allow_stills')
+
+
 def prepare(plan, starts, fps):
     """Expand an authored 3-object match cut, ending exactly on the next cue."""
     raw = plan['shots']
     i = intro_at(raw)
     full = plan.get('scope', 'full') == 'full'
+    check_stills(plan)
     if not any(s.get('map') == 'local' for s in raw[i + 1 :]):
         raise ValueError('三维漫游在全国地图和形状转场后从 map: local 接入第一站')
     if any(s.get('map') == 'intro' for s in raw[i + 1 :]):
@@ -55,24 +83,68 @@ def prepare(plan, starts, fps):
             raise ValueError('match_cut 需要三个带 label 的本地 GLB 视角')
         if len({x['model'] for x in cut}) != 3:
             raise ValueError('match_cut 需要三个不同的本地模型')
+        guides = plan.get('match_arcs')
+        if guides is None and full and plan.get('intro_style', 'relief') == 'relief' and any('cue' in s for s in cut):
+            raise ValueError('分句式三维开场需要用 match_arcs 指定两处交接弧')
+        if guides is not None:
+            if not isinstance(guides, list) or len(guides) != 2:
+                raise ValueError('match_arcs 应给出两个相邻实物的交接弧')
+            for arc in guides:
+                if (not isinstance(arc, list) or len(arc) != 3 or
+                        not all(type(n) in (int, float) and math.isfinite(n) for n in arc) or
+                        not (0 < arc[0] < 640 and 0 < arc[1] < arc[2] < 720 and arc[2]-arc[1] <= arc[0])):
+                    raise ValueError('交接弧须为画面内的 [半宽, 弧顶高度坐标, 两端高度坐标]')
 
         def time(s):
             return starts[s['cue']] if 'cue' in s else s['start']
 
         end = frame(time(raw[i + 1]), fps)
-        # Scale cumulative boundaries to avoid drift at non-native frame rates.
-        boundaries = [round(n * fps / 24) for n in (0, 37, 71, 109)]
+        # Spoken contour changes must meet the corresponding cut, not a guessed reading rate.
+        if any('cue' in view for view in cut):
+            if not all(view.get('cue') in starts for view in cut):
+                raise ValueError('轮廓转场的三镜需要各自有效的口播 cue')
+            boundaries = [frame(time(view), fps) for view in cut] + [end]
+        else:
+            # Older projects used fixed frame counts, scaled cumulatively to avoid drift.
+            boundaries = [round(n * fps / 24) for n in (0, 37, 71, 109)]
         lengths = [b - a for a, b in zip(boundaries, boundaries[1:])]
         pos = end - sum(lengths)
-        if min(lengths) < 2 or pos - frame(time(raw[i]), fps) < 3 * fps:
+        if min(lengths) < 2:
+            raise ValueError('轮廓转场的三镜须按旁白顺序排列，并早于后续镜头')
+        if pos - frame(time(raw[i]), fps) < 3 * fps:
             raise ValueError('形状转场前请给全国地图留足 3 秒，并核对征集句落点')
         expanded = []
         for j, (view, length) in enumerate(zip(cut, lengths)):
-            if any(k in view for k in ('start', 'cue', 'video', 'map', 'image')):
-                raise ValueError('match_cut 由第一站倒推，无须再写时间或其他画面')
-            expanded.append(dict(view, start=pos / fps, role='match', transition='cut', section='轮廓衔接'))
+            if any(k in view for k in ('start', 'video', 'map', 'image')):
+                raise ValueError('match_cut 请用三处口播 cue 或按原版帧长倒推')
+            item = dict(view, start=pos / fps, role='match', transition='cut', section='轮廓衔接')
+            item.pop('cue', None)
+            if guides is not None:
+                item['arcIn'] = 'flight' if j == 0 else guides[j-1]
+                if j < 2:
+                    item['arcOut'] = guides[j]
+            expanded.append(item)
             pos += length
         raw[i + 1 : i + 1] = expanded
+
+
+def flight_settings(plan, opening, starts):
+    """Only pass display data and shot-relative timing to the offline player."""
+    settings = plan.get('flight', {})
+    if not isinstance(settings, dict):
+        raise ValueError('flight 应为包含栏目和飞行口播配置的对象')
+    values = dict(seriesTitle='城市介绍系列片', seal='', originEn='')
+    for key, default in values.items():
+        text = settings.get(key, default)
+        if not isinstance(text, str) or len(text) > (4 if key == 'seal' else 32):
+            raise ValueError('请检查飞行地图文字 ' + key)
+        values[key] = text
+    if 'cue' in settings:
+        t = starts.get(settings['cue'])
+        if t is None or not opening['start'] <= t < opening['end']:
+            raise ValueError('flight.cue 需要落在全国地图内')
+        values['depart'] = (t - opening['start']) / (opening['end'] - opening['start'])
+    return values
 
 
 def read_glb(src):
@@ -96,20 +168,58 @@ def read_glb(src):
 def attach(entry, shot, base, assets, starts, fps):
     src = (base / entry['model']).resolve(strict=True)
     glb = read_glb(src)
+    if 'height_check' in entry:
+        shot['height_check'] = measure(src, glb, entry['height_check'])
     if src not in assets:
         with src.open('rb') as stream:
             assets[src] = 'detail-' + hashlib.file_digest(stream, 'sha256').hexdigest()[:16] + '.glb'
     shot['model'] = assets[src]
+    attach_camera(entry, shot, starts, fps)
+    if 'featured_view' in entry:
+        view = entry['featured_view']
+        if not isinstance(view, dict) or not isinstance(view.get('label'), str) or not 1 <= len(view['label'].strip()) <= 10:
+            raise ValueError('featured_view 需要 1–10 字的入口名')
+        if entry.get('role') in ('overview', 'match') or not isinstance(view.get('poses'), list) or len(view['poses']) != 2:
+            raise ValueError('featured_view 需要地标或场景的两个机位')
+        attach_camera(dict(poses=view['poses']), {}, starts, fps)
+        shot['featuredView'] = dict(label=view['label'].strip(), poses=view['poses'])
+    if 'outdoor' in entry and type(entry['outdoor']) is not bool:
+        raise ValueError('outdoor 需要布尔值')
+    if entry.get('outdoor') or 'water_y' in entry:
+        if not shot['poses']:
+            raise ValueError('室外光影需要明确的起止机位')
+        shot['outdoor'] = True
+    if 'water_y' in entry:
+        level = entry['water_y']
+        if type(level) not in (int, float) or not math.isfinite(level):
+            raise ValueError('water_y 需要模型中水面的实际 Y 坐标')
+        shot['water_y'] = level
+    for field in ('arcIn', 'arcOut'):
+        if entry.get('role') == 'match' and field in entry:
+            shot[field] = entry[field]
+    if entry.get('role') == 'match' and not shot['poses']:
+        shot['autoMatch'] = True
+    if entry.get('labelEn'):
+        shot['labelEn'] = entry['labelEn']
+    if glb.get('animations'):
+        shot['animated'] = True
+
+
+def attach_camera(entry, shot, starts, fps):
     shot['views'] = entry.get('views', [])
     shot['poses'] = entry.get('poses', [])
-    if len(shot['poses']) not in (0, 2):
+    if not isinstance(shot['poses'], list) or len(shot['poses']) not in (0, 2):
         raise ValueError('poses 须为起止两个相机位姿')
+    if not isinstance(shot['views'], list):
+        raise ValueError('views 须为相机位姿列表')
     moves = entry.get('moves', [])
+    if not isinstance(moves, list):
+        raise ValueError('moves 须为机位列表')
     if moves:
         if (
             not shot['poses']
-            or not isinstance(moves, list)
-            or not all(isinstance(m, dict) and m.get('cue') in starts and 'pose' in m for m in moves)
+            or not all(isinstance(m, dict) and isinstance(m.get('cue'), str)
+                       and m['cue'] in starts and 'pose' in m for m in moves)
         ):
             raise ValueError('镜头中途的机位 moves 必须有首尾 poses，每项用 cue 和 pose 对准旁白')
         shot['moves'] = [dict(frame=frame(starts[m['cue']], fps), pose=m['pose']) for m in moves]
@@ -117,17 +227,10 @@ def attach(entry, shot, base, assets, starts, fps):
         if (
             not isinstance(pose, list)
             or len(pose) != 6
-            or not all(math.isfinite(x) for x in pose)
+            or not all(type(x) in (int, float) and math.isfinite(x) for x in pose)
             or pose[-1] <= 0
         ):
             raise ValueError('相机 [目标x,y,z,方位角,俯仰角,距离] 无效')
-    if entry.get('role') == 'match' and not shot['poses']:
-        # Fit the object's bounding sphere first, then keep the central arc steady.
-        shot['autoMatch'] = True
-    if entry.get('labelEn'):
-        shot['labelEn'] = entry['labelEn']
-    if glb.get('animations'):
-        shot['animated'] = True
 
 
 def samples(f, start, seconds):
@@ -212,6 +315,8 @@ def bind_story(plan, cues, ids, *, roam=False):
             raise ValueError('缺少本地名片，请绑定本城有辨识度的人、事或行业与正文原句')
         if full and not any(k in coverage for k in ('绘画', '绘画与工艺', '地方工艺')):
             raise ValueError('请结合本地作品、图像或器物讲一处绘画与工艺细节')
+        if full:
+            check_series_subjects(plan, cues, ids)
     entries = plan.get('story_links', [])
     if not isinstance(entries, list) or not all(isinstance(row, dict) for row in entries):
         raise ValueError('story_links 需要沿途故事的数组')
@@ -311,7 +416,79 @@ def narrated_footage(topic, span, cues, shots):
     raise ValueError(topic + ' 需要在正片路线中讲到')
 
 
+def street_models(spec, directory, terrain, assets):
+    sites = spec.get('street_models', [])
+    if not isinstance(sites, list) or (sites and spec.get('city_glb')):
+        raise ValueError('street_models 用于地形生成的街区，外部 city_glb 应自行放入地标')
+    result = []
+    for site in sites:
+        if not isinstance(site, dict) or not site.get('label') or not site.get('model') or not site.get('credit'):
+            raise ValueError('街区地标需要 label、model 和 credit')
+        xz, scale, yaw = site.get('xz'), site.get('scale'), site.get('yaw', 0)
+        if (not isinstance(xz, list) or len(xz) != 2
+                or not all(type(v) in (int, float) and math.isfinite(v) for v in [*xz, scale, yaw])
+                or not (0 <= xz[0] <= terrain['w'] and 0 <= xz[1] <= terrain['h'] and scale > 0)):
+            raise ValueError('请核对街区地标 xz、scale 和 yaw 及其在实际地形内的位置')
+        src = (directory / site['model']).resolve(strict=True)
+        doc = read_glb(src)
+        item = dict(label=site['label'], xz=xz, scale=scale, yaw=yaw)
+        if 'clearance_m' in site:
+            radius = site['clearance_m']
+            if type(radius) not in (int, float) or not math.isfinite(radius) or radius < 0:
+                raise ValueError('街区地标 clearance_m 需要非负半径')
+            item['clearance_m'] = radius
+        if 'height_check' in site:
+            unit = terrain.get('metresPerUnit', 1 if spec.get('metric') else 5)
+            item['height_check'] = measure(src, doc, site['height_check'], scale * unit)
+        if src not in assets:
+            with src.open('rb') as f:
+                assets[src] = 'site-' + hashlib.file_digest(f, 'sha256').hexdigest()[:16] + '.glb'
+        result.append(dict(item, file=assets[src]))
+    return result
+
+
+def join_next(shot, following, sites, match, height):
+    """Land on the same facade, with the same lens, across two coordinate systems."""
+    if not isinstance(match, dict) or match.keys() - {'label', 'origin'}:
+        raise ValueError('join_next 需要街区地标 label 和近景中的基点 origin')
+    found = [s for s in sites if s['label'] == match.get('label')]
+    if len(found) != 1:
+        raise ValueError('join_next 需要唯一的街区地标')
+    if (shot.get('model') or not shot.get('poses') or not following.get('model')
+            or following.get('region') or not following.get('poses')):
+        raise ValueError('join_next 需要街区和相邻地标近景各自的起止机位')
+    origin = match.get('origin', [0, 0, 0])
+    if (not isinstance(origin, list) or len(origin) != 3
+            or not all(type(n) in (int, float) and math.isfinite(n) for n in origin)):
+        raise ValueError('join_next.origin 须为近景中地标底部的 [x,y,z]')
+    site = found[0]
+    a, k = site['yaw'], site['scale']
+    x, z = site['xz']
+    target = following['poses'][0]
+    u, v, w = (k * (n - ref) for n, ref in zip(target[:3], origin))
+    previous = shot['moves'][-1]['pose'] if shot.get('moves') else shot['poses'][0]
+    yaw = previous[3] + math.remainder(a + target[3] - previous[3], math.tau)
+    end = [x + u*math.cos(a) + w*math.sin(a), height(x, z) + v,
+           z - u*math.sin(a) + w*math.cos(a), yaw, target[4], target[5]*k]
+    shot['poses'] = [shot['poses'][0], end]
+    return dict(label=site['label'], origin=origin, pose=end)
+
+
 def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cues):
+    if sum('featuredView' in s for s in shots) > 1:
+        raise ValueError('城区全景只需一个 featured_view 入口')
+    overviews = [s for s in shots if s.get('role') == 'overview']
+    if len(overviews) > 1:
+        raise ValueError('进城全景只需一个镜头')
+    if overviews:
+        overview = overviews[0]
+        if (not overview.get('model') or overview.get('region')
+                or (overview['model'] != 'street.glb' and not overview.get('poses'))):
+            raise ValueError('进城全景需要街区或有明确起止机位的城区模型')
+        if overview['start'] >= model['stops'][0]['start']:
+            raise ValueError('进城全景应在首站之前')
+        if overview['model'] == 'street.glb':
+            overview['credit'] = model['attribution']
     matches = [s.get('model') for s in shots if s.get('role') == 'match']
     if matches and (None in matches or len(set(matches)) != 3 or len(matches) != 3):
         raise ValueError('形状转场需要三个内容不同的本地模型，请核对是否重复使用了同一文件')
@@ -324,6 +501,11 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
         raise ValueError('corridor 须为 1–8 字的本地路线名称')
     city = config['series'][-1]
     t = model['terrain']
+    if 'streetscape' in t and type(t['streetscape']) is not bool:
+        raise ValueError('地形 streetscape 需要布尔值')
+    model['streetModels'] = street_models(spec, (base / plan.get('route3d', '路线模型.json')).parent, t, assets)
+    for site in spec.get('street_models', []):
+        model['attribution'] += ' · ' + site['label'] + ' ' + site['credit']
     if spec.get('infill') and model['network'] and model['network']['roads']:
         model['infill'] = True
         model['attribution'] += ' · 沿街补绘建筑为示意'
@@ -378,8 +560,21 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
             frame(stop['end'], fps) - stop['first'], max(2, round(stop['flightSeconds'] * fps))
         )
     total = 0
+    joins = []
     for i, (shot, entry) in enumerate(zip(shots, plan['shots'])):
         shot['first'], shot['last'] = frame(shot['start'], fps), frame(shot['end'], fps)
+        if 'join_next' in entry:
+            if entry.get('map') != 'local' or i + 1 == len(shots):
+                raise ValueError('join_next 只能用于地标近景之前的 map: local')
+            landing = join_next(shot, shots[i+1], model['streetModels'], entry['join_next'], height)
+            shot['joinedSite'] = landing['label']
+            joins.append(dict(frame=shot['last'] - 1, **landing))
+        if 'cycles' in entry:
+            from city_cycles import settings
+
+            if not entry.get('model') or entry.get('role') == 'match' or not shot.get('poses'):
+                raise ValueError('cycles 需要独立 GLB 场景及明确的起止机位')
+            shot['cycles'] = settings(entry['cycles'])
         if shot.get('moves'):
             marks = [shot['first'], *(m['frame'] for m in shot['moves']), shot['last'] - 1]
             if any(a >= b for a, b in zip(marks, marks[1:])):
@@ -423,10 +618,7 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
         ):
             raise ValueError('完整三维片缺少行程中的地标模型')
         topics = (
-            '学校',
-            '展馆与展品',
-            '地方诗文',
-            '人物与文艺',
+            *SERIES_SUBJECTS,
             '本地企业与产品',
             '本地名片',
             *(k for k in report['coverage'] if k in ('绘画', '绘画与工艺', '地方工艺')),
@@ -435,20 +627,36 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
         report['spoken_on_route'] = {
             topic: narrated_footage(topic, report['coverage'][topic], cues, shots) for topic in topics
         }
+        for topic, (_, fields) in SERIES_SUBJECTS.items():
+            span = report['coverage'][topic]
+            report['spoken_on_route'][topic]['mentions'] = {
+                key: narrated_footage(topic, dict(span, detail=plan['coverage'][topic][key]), cues, shots)
+                for key in fields
+            }
     names = [*labels, city['name'], city.get('nameEn', '')]
     if model['network']:
         names.extend(r['name'] for r in model['network']['roads'] if r.get('name'))
     names.extend(s['labelEn'] for s in shots if s.get('labelEn'))
+    names.extend(s['featuredView']['label'] for s in shots if s.get('featuredView'))
     screen(plan, names)
-    report['rights'] = rights_review(plan['shots'])
+    report['rights'] = rights_review(plan['shots'] + spec.get('street_models', []))
     landmarks = []
     for mark in model['annotations']['landmarks']:
         x, z = mark['xz']
         landmarks.append(dict(name=mark['name'], xz=[x + ox, z + oz], y=height(x, z)))
     report['roam'] = dict(
         legs=len(stops) - 1,
+        street_models=len(model['streetModels']),
+        site_joins=joins,
+        height_checks=[
+            dict(label=item['label'], **item['height_check'])
+            for item in [*model['streetModels'], *shots] if 'height_check' in item
+        ],
+        cycles_shots=sum(bool(s.get('cycles')) for s in shots),
+        cycles_frames=sum(s['last'] - s['first'] for s in shots if s.get('cycles')),
         frames=total,
-        models=len(set(s['model'] for s in shots if 'model' in s and not s.get('region'))),
+        models=len(set(s['model'] for s in shots if 'model' in s and not s.get('region') and s.get('role') != 'overview')),
+        overview=bool(overviews),
         districts=len(config['districts']['features']),
         match_frames=sum(s['last'] - s['first'] for s in shots if s.get('role') == 'match'),
     )
@@ -474,5 +682,6 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
         attribution=model['attribution'],
         origin=origin,
         metric=bool(spec.get('metric')),
-        region=any(s.get('region') for s in shots),
+        metresPerUnit=t.get('metresPerUnit', 1 if spec.get('metric') else 5),
+        region=bool(overviews) or any(s.get('region') for s in shots),
     )

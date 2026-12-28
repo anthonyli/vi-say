@@ -4,8 +4,10 @@
 import os
 from pathlib import Path
 
-from city_editorial import INVITATION, TOPICS
+from city_editorial import INVITATION, SERIES_SUBJECTS, TOPICS
+from city_pacing import DEFAULT_PACING
 from city_release import write_json
+from city_series import STANDARD
 
 
 def create(
@@ -28,8 +30,11 @@ def create(
     if elevation and not streets:
         raise ValueError('--dem 配合 --streets 接入实测高程')
     directory.mkdir(parents=True, exist_ok=True)
-    coverage = {topic: dict(cue='', detail='', source='') for topic in (*TOPICS, '绘画与工艺', '本地名片')}
-    for topic in ('学校', '展馆与展品', '本地企业与产品', '人物与文艺', '本地名片'):
+    coverage = {topic: dict(cue='', detail='', source='')
+                for topic in (*TOPICS, *SERIES_SUBJECTS, '绘画与工艺', '本地名片')}
+    for topic, (_, fields) in SERIES_SUBJECTS.items():
+        coverage[topic].update(dict.fromkeys(fields, ''))
+    for topic in ('本地企业与产品', '本地名片'):
         coverage[topic]['name'] = ''
     coverage['城名沿革']['steps'] = [dict(cue='', text='', mention='')]
 
@@ -48,8 +53,12 @@ def create(
 
     plan = dict(
         title=city,
+        series_standard=STANDARD,
         scope='full',
         map_mode='3d',
+        intro_style='relief',
+        allow_stills=False,
+        pacing=dict(DEFAULT_PACING),
         fps=24,
         map='地图.json',
         route3d='路线模型.json',
@@ -61,16 +70,20 @@ def create(
         forbidden_mentions=[],
         opening_mentions=[],
         story_links=[],
-        match_cut=[model('shape-' + str(i)) for i in (1, 2, 3)],
+        match_cut=[dict(model('shape-' + str(i)), cue=f'shape_{i}') for i in (1, 2, 3)],
+        # Screen-space guides for the two object-to-object cuts. The first
+        # object starts on the fixed flight chord. Adjust these to the subjects.
+        match_arcs=[[450, 190, 380], [360, 155, 307]],
         shots=[
             dict(start=0, map='intro'),
-            dict(cue='region', map='region'),
+            dict(cue='region', map='region', role='overview'),
             dict(cue='arrival', map='local'),
-            dict(cue='detail', **model('landmark')),
+            dict(cue='detail', **model('landmark'), landmark='', featured_view=dict(label='', poses=[]),
+                 cycles=dict(width=1920, samples=8), scale_note=''),
             dict(cue='travel', map='local', night=True),
         ],
         ending=dict(cue='closing', credits=[''], credit_cues=['detail']),
-        blender='auto',
+        blender=True,
     )
     if dry:
         plan['voice_only'] = '纯旁白.wav'
@@ -85,6 +98,7 @@ def create(
         texture='地色.png',
         network='路网.json',
         annotations='标注.json',
+        street_models=[],
         stops=[dict(cue=cue, label='', lon=None, lat=None) for cue in ('arrival', 'travel')],
     )
     if city_glb:
@@ -119,6 +133,9 @@ def create(
                 plan['shots'].append(dict(cue=anchor, map='local'))
             plan['terms'] = [s['label'] for s in stops]
     series = series or Path(__file__).resolve().parents[1] / 'private/city-series'
+    reference = series / '镜头参照.json'
+    if reference.is_file():
+        plan['series_reference'] = os.path.relpath(reference, directory)
     for key, source in [('footprints', series / '足迹.json'), ('country', series / '共用地形/全国.json')]:
         if source.is_file() and not (directory / mapping[key]).exists():
             mapping[key] = os.path.relpath(source, directory)
@@ -127,6 +144,9 @@ def create(
     cues = [
         'intro',
         'invitation',
+        'shape_1',
+        'shape_2',
+        'shape_3',
         'region',
         'arrival',
         'detail',

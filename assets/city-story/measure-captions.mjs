@@ -82,8 +82,23 @@ export async function checkCityEndingAndReveals() {
         } else {
           await at(credits.start + (i + .5) * credits.secondsPerCard, selector+' [data-city-credit-text]', card.role + card.source);
         }
-        const img = document.querySelector(selector+' img');
-        try { await img.decode(); } catch { issues.push('片尾实景未载入：'+card.file); }
+        if (card.video) {
+          const end=performance.now()+6000;
+          const loaded=()=>{
+            const v=document.querySelector(selector+' video');
+            return v?.readyState>=2 && !v.seeking && !v.error && v.currentSrc.split('#')[0].endsWith('/'+card.video) &&
+              v.duration+.002>=card.frames/fps && Math.abs(v.currentTime-(+slider.value-card.first)/fps)<.15;
+          };
+          while (!loaded() && performance.now()<end) await new Promise(requestAnimationFrame);
+          if (!loaded()) {
+            const v=document.querySelector(selector+' video');
+            const detail=v ? [v.readyState,v.currentTime,v.duration,slider.value,card.first,card.frames].join(' / ') : '缺少视频元素';
+            issues.push('片尾三维运镜未就绪 '+card.video+' ('+detail+')');
+          }
+        } else {
+          const img = document.querySelector(selector+' img');
+          try { await img.decode(); } catch { issues.push('片尾实景未载入：'+card.file); }
+        }
       }
     } else {
       await at(credits.start,'[data-city-credits]',['素材出处',...credits.lines].join(''));
@@ -122,12 +137,17 @@ export async function checkCityPictures() {
   };
   const seek=async(frame,inspect,description)=>{
     set.call(slider,frame);slider.dispatchEvent(new Event('input',{bubbles:true}));
-    const end=performance.now()+2000;
+    // The first seek can also start decoding a large local basemap or a GLB-backed clip.
+    // Keep testing the actual frame and its resources even on a busy rendering machine.
+    const end=performance.now()+6000;
     do {
       await new Promise(r=>requestAnimationFrame(r));
       if(inspect()){checkLeader();return;}
     } while(performance.now()<end);
-    issues.push(description+'（第 '+frame+' 帧）');
+    const active=document.querySelector('[data-stable-route]');
+    const base=active?.querySelector('[data-route-base]');
+    const state=active ? ' 地图站序 '+active.dataset.stableRoute+' 底图 '+(base?.naturalWidth??0)+' px' : '';
+    issues.push(description+'（第 '+frame+' 帧，播放头 '+slider.value+state+'）');
   };
   const loaded=img=>img?.complete && img.naturalWidth>0;
   const {roam,introIndex=0}=window.viSayPreview.props;
@@ -138,6 +158,22 @@ export async function checkCityPictures() {
       return audio&&!audio.error&&audio.readyState>=2&&!audio.seeking&&audio.currentTime<.09&&
         audio.duration+.01>=window.viSayPreview.props.captions.at(-1).end;
     },'首帧旁白未加载或未覆盖全部口播');
+  }
+  if (opening.relief) {
+    const count=window.viSayPreview.props.map.series.length;
+    const last=(opening.last??Math.ceil(opening.end*fps))-1;
+    const overlay=()=>document.querySelector('[data-relief-flight] [data-footprints]');
+    await seek(offset,()=>Number(overlay()?.dataset.footprints)===count &&
+      overlay().dataset.progress==='0.0000' && !document.querySelector('[data-star-intro]'),
+      '全国浮雕足迹首帧被遮挡或缺失');
+    await seek(last,()=>{
+      const layer=overlay();
+      if(!layer || layer.dataset.progress!=='1.0000')return false;
+      if(layer.dataset.flight!=='1.0000')return false;
+      const expected=[100,460,1180,460,640,232];
+      const chord=(layer.dataset.chord||'').split(',').map(Number);
+      return chord.length===expected.length && chord.every((n,i)=>Math.abs(n-expected[i])<1);
+    },'地图落点与第一道弧的端点或弧顶未对齐');
   }
   if (opening.starlight) {
     const frames = (opening.end-opening.start) * fps * (opening.particleColors ? .74 : 1);
@@ -187,13 +223,16 @@ export async function checkCityPictures() {
       if(!s.roam)continue;
       const stop=routeStops[s.station];
       const span=(!s.model&&s.first===stop?.first)?stop.frames:s.last-s.first;
+      const source = s.sourceFrames ?? s.last-s.first;
+      const rate = source/(s.last-s.first);
       for(const at of [Math.floor(span*.2),Math.floor(span*.8)]){
         await seek(s.first+at,()=>{
           const video=document.querySelector('[data-city-layer="'+i+'"] video');
           return video?.readyState>=2 && !video.error && video.currentSrc.split('#')[0].endsWith('/'+s.file)
             && video.getBoundingClientRect().width>0 && video.checkVisibility({opacityProperty:true,visibilityProperty:true})
             && (s.station==null || location.hash==='#route-'+s.station)
-            && Math.abs(video.currentTime-at/fps)<.15 && video.duration+.002>=(s.last-s.first)/fps;
+            && Math.abs(video.playbackRate-rate)<.001
+            && Math.abs(video.currentTime-at*rate/fps)<.15 && video.duration+.002>=source/fps;
         },'正片三维机位未就绪 '+s.file);
       }
     }

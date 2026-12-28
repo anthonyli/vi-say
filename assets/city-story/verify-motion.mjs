@@ -128,10 +128,20 @@ export async function verifyMotion(file, props, renderer, dir) {
       : [];
   for (const shot of sources) {
     if (path.basename(shot.file) !== shot.file) throw Error('三维镜头文件名无效');
-    const n = await gray(renderer, path.join(media, shot.file), true, (pixels, index) => {
-      references.set(shot.first + index, Buffer.from(pixels));
+    const span = shot.last - shot.first;
+    const expected = shot.sourceFrames ?? span;
+    if (!Number.isSafeInteger(span) || span <= 0 || !Number.isSafeInteger(expected) || expected <= 0)
+      throw Error('预览三维镜头帧数无效 ' + shot.file);
+    const frames = [];
+    const n = await gray(renderer, path.join(media, shot.file), true, (pixels) => {
+      frames.push(Buffer.from(pixels));
     });
-    if (n !== shot.last - shot.first) throw Error('预览三维镜头帧数不匹配 ' + shot.file);
+    if (n !== expected) throw Error('预览三维镜头帧数不匹配 ' + shot.file);
+    // OffthreadVideo samples the frame covering local time j * playbackRate / fps.
+    // Multiply before dividing to keep exact frame boundaries on the new timeline.
+    for (let j = 0; j < span; j++) {
+      references.set(shot.first + j, frames[Math.floor((j * n) / span)]);
+    }
   }
   const windows = shots.flatMap((shot, i) => {
     if (shot.roam || shot.model) return [[shot.start, shot.end, true]];

@@ -1,11 +1,14 @@
 import * as T from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { buildStreets, addSites } from './street-mesh.mjs';
+import { roadSurface } from './street-surfaces.mjs';
 import { districtLayer } from './district-map.js';
 import { cityLights } from './relief-lights.js';
 import { annotate, places } from './route-labels.js';
 import ink from './local-map-style.json';
 const { terrain: data, stops, attribution } = window.cityModel;
 const network = window.cityModel.network;
+const streetMesh = window.cityModel.roam && data.metresPerUnit > 0 && !window.cityModel.infill;
 const legs = window.cityModel.legs || [];
 const textureUrl = window.cityTexture;
 
@@ -190,7 +193,7 @@ function jitter(baseHex, seed, hueRange, lightRange) {
 const centroids = [];
 const roofEdges = [];
 const streetRoofs = [0x3c6097,0x456eac,0x507bc1,0x426aa7,0x607fb0,0x4d73b0,0x6390c7];
-for (const [height, poly, holes=[]] of data.buildings) {
+for (const [height, poly, holes=[]] of streetMesh ? [] : data.buildings) {
   const landmark = places.find((l) => inside(l.xz, poly));
   const p = poly;
   if (p.length < 3) continue;
@@ -224,7 +227,7 @@ edgeGeometry.setAttribute('position',new T.Float32BufferAttribute(roofEdges,3));
 const edgeMesh=new T.LineSegments(edgeGeometry,new T.LineBasicMaterial({color:ink.boundary,transparent:true,opacity:.36,toneMapped:false}));
 if(roofEdges.length) scene.add(edgeMesh);
 // Cast short directional contact shadows on the model terrain.
-for (const [, poly] of data.buildings) {
+for (const [, poly] of streetMesh ? [] : data.buildings) {
   const ring = poly;
   if (ring.length < 3) continue;
   const roof = ring.map(([x, z]) => [x + 1.25, alt(x, z) + 0.12, z + 1.1]);
@@ -234,7 +237,7 @@ for (const [, poly] of data.buildings) {
   ))
     tri(roof[a], roof[b], roof[c], contour ? ink.ground : 0x72897c);
 }
-for (const [x, z] of data.trees) {
+for (const [x, z] of streetMesh ? [] : data.trees) {
   const y = alt(x, z),
     radius = 0.52,
     height = 1.1;
@@ -247,7 +250,7 @@ for (const [x, z] of data.trees) {
     tri(base[j], base[(j + 1) % 5], [x, y + height, z], contour ? ink.roof : j < 2 ? 0x678f77 : 0x547e6b);
 }
 
-// ---- Road ribbons laid on the terrain (1 model unit is roughly 15 m, so widths are exaggerated). ----
+// Road ribbons. The legacy map uses display units, metric streets use metres.
 const ROAD_STYLE = {
   motorway: [2.2, 0x6f7773],
   trunk: [2.0, 0x777f7a],
@@ -277,16 +280,22 @@ function resample(path, spacing) {
   return out;
 }
 const roadList = network?.roads ?? [];
-let roadMesh;
-{
-  const position = [],
+const roadMeshes = [];
+// Preserve older styles. Real-scale streets get UVs along the mapped centreline.
+// Each material stays in one batch independent of the number of road sections.
+for (const category of streetMesh ? ['avenue','lane','path'] : ['legacy']) {
+  const position = [], uv = [],
     color = [],
     paint = new T.Color();
   for (const road of roadList) {
     const style = ROAD_STYLE[road.cls];
     if (!style) continue;
-    const [width, hex] = style;
-    paint.set(contour ? (width >= 1.4 ? ink.artery : ink.street) : hex);
+    const [size, hex] = style;
+    const unit = streetMesh ? 1/data.metresPerUnit : 1;
+    const width=streetMesh?size*10*unit:size;
+    if(streetMesh && category!==(size>=1.14?'avenue':size<.52?'path':'lane'))continue;
+    paint.set(contour ? (width >= 1.4 ? ink.artery : ink.street) :
+      streetMesh ? (category==='path'?0xb2aa93:0xe3e6e9) : hex);
     const line = resample(road.path, 6);
     if (line.length < 2) continue;
     const left = [],
@@ -304,18 +313,24 @@ let roadMesh;
       left.push([line[k][0] + nx, line[k][1] + nz]);
       right.push([line[k][0] - nx, line[k][1] - nz]);
     }
-    const lift = road.brunnel === 'bridge' ? 0.55 : 0.3;
+    const lift = streetMesh
+      ? unit*(road.brunnel==='bridge'?2:category==='avenue'?.18:category==='lane'?.14:.11)
+      : road.brunnel === 'bridge' ? 0.55 : 0.3;
+    let t=0;
     const vertex = ([x, z]) => [x, alt(x, z) + lift, z];
     for (let k = 0; k + 1 < line.length; k++) {
       if (line[k][0] < 0 || line[k][0] > w || line[k][1] < 0 || line[k][1] > h) continue;
+      const end=t+Math.hypot(line[k+1][0]-line[k][0],line[k+1][1]-line[k][1])/(27*unit);
       const quad = [vertex(left[k]), vertex(right[k]), vertex(left[k + 1]), vertex(right[k + 1])];
       for (const [a, b, c] of [
         [0, 2, 1],
         [1, 2, 3],
       ]) {
         position.push(...quad[a], ...quad[b], ...quad[c]);
+        if (streetMesh) for (const i of [a,b,c]) uv.push(i%2,i>1?end:t);
         for (let j = 0; j < 3; j++) color.push(paint.r, paint.g, paint.b);
       }
+      t=end;
     }
   }
   if (position.length) {
@@ -329,18 +344,20 @@ let roadMesh;
         3,
       ),
     );
+    if(uv.length)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     const roads = new T.Mesh(
       g,
       new (contour ? T.MeshBasicMaterial : T.MeshStandardMaterial)({
         vertexColors: true,
-        ...(contour ? {toneMapped:false} : {roughness:.95}),
+        ...(contour ? {toneMapped:false} : streetMesh && category!=='path'
+          ? roadSurface(category==='avenue') : {roughness:.95}),
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
     );
     roads.name = 'Roads';
-    roadMesh = roads;
+    roadMeshes.push(roads);
     scene.add(roads);
   }
 }
@@ -529,7 +546,7 @@ const blockMesh = new T.Mesh(
     new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.85, metalness: 0.03 }),
 );
 blockMesh.name = 'Buildings and vegetation';
-scene.add(blockMesh);
+if (!streetMesh) scene.add(blockMesh);
 window.houseCount = houseCount;
 
 const canvas = document.createElement('canvas');
@@ -590,7 +607,7 @@ function aim(focus, radius, bearing, tilt, shift) {
   if (mappedTexture) {
     blockMesh.visible = radius < 600;
     edgeMesh.visible = radius < 230;
-    if (contour && roadMesh) roadMesh.visible = radius < 600;
+    if (contour) for (const road of roadMeshes) road.visible = radius < 600;
   }
   camera.far = Math.max(15000, radius+Math.hypot(w,h)*2);
   camera.near = Math.max(.7, radius/3600);
@@ -829,8 +846,12 @@ window.municipalShot=(index)=>{
 };
 window.hitDistrict = regions.hit;
 window.viewInfo = { districts:(municipal?regions.districts:[]).map(({target,name,range})=>({target,name,range})), overviewRange, stops, landmarks: places.map((l) => l.name), houses: houseCount };
-window.exportCity = async () => {
+window.exportCity = async (sites = []) => {
   const content = new T.Group();
+  if (streetMesh) buildStreets(content, data, alt, [
+    ...pts, ...sites.map(({xz:[x,z],clearance_m})=>({x,z,clearance_m})),
+  ], network, cls => ROAD_STYLE[cls]?.[0] * 10);
+  await addSites(content, sites, alt);
   for (const item of scene.children)
     if (item.isMesh && item.name !== 'Ground') {
       let mesh = item.clone();

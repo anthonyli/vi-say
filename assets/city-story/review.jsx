@@ -10,6 +10,7 @@ import './city-map.js';
 import {ParticleArrival, TransferPanorama} from './city-motion.jsx';
 import {DistrictAtlas} from './district-atlas.jsx';
 import {NationalMap} from './national-map.jsx';
+import {ReliefFlight} from './relief-flight.jsx';
 import {Starlight} from './starlight.jsx';
 import {CityRoute} from './route-bubble.jsx';
 import {routeInk} from './route-palette.js';
@@ -35,6 +36,8 @@ function Shot({shot, map, fps, hideLabel=false}) {
   const flightTime = shot.starlight ? Math.max(0, elapsed-duration*.16) : elapsed;
   const flight = shot.starlight ? duration*.36 : shot.particleColors ? (shot.end-shot.start)*.68 : duration;
   const style = {...full, objectFit:shot.fit};
+  // A preview may reuse a silent take while the new narration is being timed.
+  const takeRate = shot.roam && shot.sourceFrames ? shot.sourceFrames/(shot.last-shot.first) : 1;
   const fraction=Math.min(1,Math.max(0,elapsed/(shot.end-shot.start)));
   const travel=shot.pictureEffect==='pan-in'?fraction:1-fraction;
   const motion=shot.fit==='cover'
@@ -43,13 +46,15 @@ function Shot({shot, map, fps, hideLabel=false}) {
   return <AbsoluteFill style={{background:routeInk.local.ground,overflow:'hidden'}}>
     {shot.roam && !isRendering && <Img src={media(shot.file+'.jpg',false)} style={{...full,position:'absolute'}}/>}
     {shot.introFile ? <Video muted src={media(shot.introFile,isRendering)} style={full}/> :
+      shot.relief ? <ReliefFlight map={map} style={shot.relief}
+        progress={elapsed*fps / Math.max(1,(shot.last??Math.ceil(shot.end*fps))-(shot.first??Math.ceil(shot.start*fps))-1)}/> :
       shot.national3d ? <NationalMap map={map} elapsed={flightTime} duration={flight}/> :
       shot.kind === 'map' ? <CityMap config={map} shot={shot} elapsed={flightTime} duration={flight}/> :
-      shot.kind === 'video' ? <Video muted {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={shot.roam?{...style,position:'absolute'}:style}/> :
+      shot.kind === 'video' ? <Video muted playbackRate={takeRate} {...(isRendering?{}:{pauseWhenBuffering:true})} src={media(shot.file,isRendering)} trimBefore={Math.round(shot.offset*fps)} style={shot.roam?{...style,position:'absolute'}:style}/> :
       <Img data-photo-motion={shot.pictureEffect} src={media(shot.file,isRendering)} style={{...style,transform:motion}}/>}
     {shot.starlight && <Starlight layout={shot.starlight} elapsed={elapsed} duration={duration}
       city={map.series.at(-1)} asset={name=>media(name,isRendering)}/>}
-    {!hideLabel && !shot.roam && (!shot.starlight || elapsed<duration*.42) &&
+    {!hideLabel && !shot.relief && !shot.roam && (!shot.starlight || elapsed<duration*.42) &&
       <div style={{position:'absolute',top:34,left:46,fontSize:25,textShadow:shadow}}>{shot.label}</div>}
   </AbsoluteFill>;
 }
@@ -106,7 +111,8 @@ function SceneTrack({shots,index,map,fps,frame}) {
 function FilmCredits({credits, time, rendering}) {
   const elapsed = time - credits.start;
   const length = credits.secondsPerCard;
-  const dissolve = .65;
+  const dissolve = credits.dissolve ?? .65;
+  const Video = rendering ? OffthreadVideo : Html5Video;
   return <AbsoluteFill data-city-credits="" style={{background:'#101617',overflow:'hidden'}}>
     {credits.cards.map((card, i) => {
       const local = elapsed - i * length;
@@ -114,8 +120,11 @@ function FilmCredits({credits, time, rendering}) {
       const progress = Math.min(1, local / (length + dissolve));
       const opacity = i === 0 ? 1 : Math.min(1, local / dissolve);
       return <AbsoluteFill key={i} data-city-credit-card={i} style={{opacity}}>
-        <Img src={media(card.file,rendering)} style={{...full,objectFit:'cover',
-          transform:'scale('+(1.025+.045*progress)+')',filter:'saturate(.86)'}}/>
+        {card.video ? <Sequence from={card.first} durationInFrames={card.frames}>
+          <Video muted src={media(card.video,rendering)} style={{...full,objectFit:'cover'}}
+            {...(rendering ? {} : {pauseWhenBuffering:true,poster:media(card.file,false)})}/>
+        </Sequence> : <Img src={media(card.file,rendering)} style={{...full,objectFit:'cover',
+          transform:'scale('+(1.025+.045*progress)+')',filter:'saturate(.86)'}}/>}
         <AbsoluteFill style={{background:credits.roll?'rgba(4,13,19,.72)':'linear-gradient(0deg,rgba(9,14,16,.91),rgba(9,14,16,.53) 27%,transparent 65%)'}}/>
         {!credits.roll && <div data-city-credit-text="" style={{position:'absolute',left:80,right:72,bottom:77,color:'#fff8e9'}}>
           <div style={{fontSize:23,letterSpacing:5,fontWeight:600,color:'#f6cf93',marginBottom:12}}>{card.role}</div>

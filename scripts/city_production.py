@@ -8,10 +8,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import wave
 
 import city_roam
+import city_series
 from city_captions import export as export_captions
 from city_captions import listening_groups
 from city_editorial import check_forbidden_mentions, check_opening_invitation, script_coverage, story_review
@@ -46,6 +48,8 @@ def check_english_sentences(plan, rows):
 
 def previous_street_map(output, city_id):
     """Resolve the last edition once so its map and projection come from the same version."""
+    if output is None:
+        return None
     edition = (output/'latest').resolve()
     timeline = edition/'timeline.js'
     if not timeline.is_file():
@@ -77,9 +81,20 @@ def check_city_script(plan_file, draft_file):
     check_english_sentences(plan, rows)
     coverage = script_coverage(plan, rows, ids)
     shots = plan.get('shots', [])
+    if city_series.current(plan):
+        city_series.storyboard(plan, rows, ids)
+    if 'match_cut' in plan:
+        city_roam.check_stills(plan)
     city_roam.bind_story(plan,rows,ids,roam='match_cut' in plan or bool(plan.get('memory')))
     intro = next((i for i,s in enumerate(shots) if s.get('map')=='intro'),0)
-    boundary = shots[intro+1].get('cue') if len(shots)>intro+1 else plan.get('first_scene')
+    match = plan.get('match_cut') or []
+    if any('cue' in item for item in match):
+        cues = [item.get('cue') for item in match]
+        if len(cues) != 3 or any(key not in ids for key in cues) or not ids[cues[0]] < ids[cues[1]] < ids[cues[2]]:
+            raise ValueError('轮廓转场需要三处依次出现的口播 cue')
+        boundary = cues[0]
+    else:
+        boundary = shots[intro+1].get('cue') if len(shots)>intro+1 else plan.get('first_scene')
     opening = rows[:ids[boundary]] if boundary in ids else rows
     check_opening_invitation(plan, [row['text'] for row in opening])
     return coverage
@@ -154,7 +169,10 @@ def map_config(path):
         if cid in seen:
             raise ValueError(f'足迹中城市重复：{cid}')
         seen.add(cid)
-        series.append(dict(entry, id=cid))
+        # The private ledger also stores personal context, approvals and local paths.
+        # Only map labels, coordinates and identifiers belong in the public player.
+        series.append(dict(id=cid, name=entry['name'], coords=coords,
+                           **{k: entry[k] for k in ('nameEn', 'offset') if k in entry}))
     country = read_json(path.parent / settings['country'])
     districts = read_json(path.parent / settings['districts'])
     province = str(settings['provinceId'])
@@ -208,9 +226,48 @@ def pacing(shots):
                 supplement_seconds={topic: round(value, 3) for topic, value in totals.items()})
 
 
-def build_review(plan_file, output, *, check_only=False):
+def cycles_environment(base, shots):
+    if not any(s.get('cycles') for s in shots):
+        return None
+    from city_blender import executable
+
+    blender = executable()
+    if not blender:
+        raise ValueError('本期选择了 Cycles 镜头，请配置 BLENDER_BIN')
+    return dict(os.environ, VISAY_BLENDER=str(Path(blender).resolve()), VISAY_CYCLES_CACHE=str(base / '.cycles'))
+
+
+def cycles_samples(output, fps, shots, assets, env):
+    if not env:
+        raise ValueError('本期没有配置 cycles 的建筑镜头')
+    if output.exists():
+        raise ValueError('请为 Cycles 样帧指定新目录')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    files = {name: str(src) for src, name in assets.items()}
+    jobs = [dict(shot=s, file=files[s['model']]) for s in shots if s.get('cycles')]
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix='.cycles-proof-') as tmp:
+        target = Path(tmp) / 'proof'
+        subprocess.run(
+            ['node', str(ROOT / 'assets/city-story/cycles-proof.mjs'), str(target)],
+            input=json.dumps(dict(fps=fps, jobs=jobs)).encode('utf-8'), check=True, env=env,
+        )
+        target.rename(output)
+    return output / 'frames.json'
+
+
+def build_review(plan_file, output, *, check_only=False, cycles_proof=None, tour_preview=None):
+    if tour_preview is not None:
+        if output is not None or check_only or cycles_proof is not None:
+            raise ValueError('互动试逛和影片前审请分别生成')
+        if tour_preview.exists() or tour_preview.is_symlink():
+            raise ValueError('请为互动试逛指定新目录')
     base = plan_file.resolve().parent
     plan = read_json(plan_file)
+    series = city_series.current(plan)
+    spec = city_roam.route_spec(plan,base)
+    roam = spec is not None
+    if series and not roam:
+        raise ValueError('新系列需要本期三维路线 routeCamera: roam，请检查地图模式和路线文件')
     audio = (base / plan['audio']).resolve()
     with wave.open(str(audio)) as stream:
         duration = stream.getnframes() / stream.getframerate()
@@ -222,6 +279,11 @@ def build_review(plan_file, output, *, check_only=False):
     indices = cue_ids(aligned['captions'])
     cue_starts = {key: captions[i]['start'] for key, i in indices.items()}
     assets = {audio: 'narration.wav'}
+    if roam and spec.get('city_glb'):
+        # A custom overview may use the same GLB as the walk. Register its
+        # final filename before attaching any shots, so both resolve offline.
+        city_asset = (base / plan.get('route3d', '路线模型.json')).parent / spec['city_glb']
+        assets[city_asset.resolve(strict=True)] = 'street.glb'
     shots = []
     seen_places = []
     section = ''
@@ -231,8 +293,12 @@ def build_review(plan_file, output, *, check_only=False):
     if not plan.get('map'):
         raise ValueError('全国地图开场缺少本期地图配置（map）')
     config = map_config(base / plan['map'])
-    spec = city_roam.route_spec(plan,base)
-    roam = spec is not None
+    if series:
+        city_series.storyboard(plan, captions, indices)
+        if tour_preview is None:
+            standard = city_series.architecture(spec, plan['shots'], proof=cycles_proof is not None)
+    if tour_preview is not None and not roam:
+        raise ValueError('互动试逛需要三维漫游路线')
     fps = plan.get('fps',24 if roam else 60)
     if type(fps) is not int or fps<=0:
         raise ValueError('fps 须为正整数')
@@ -249,6 +315,10 @@ def build_review(plan_file, output, *, check_only=False):
             raise ValueError('终混与已登记的 mix_sha256 不一致')
         voice_check=city_roam.check_voice(audio,captions,timing_audio if plan.get('voice_only') else None)
         voice_check.update(mix_sha256=mix_sha,aligned_sha256=aligned['audio_sha256'])
+        if series and tour_preview is None:
+            from city_pacing import audit_pace
+
+            voice_check['pacing'] = audit_pace(plan, base, aligned=aligned)
     city_roam.bind_story(plan,captions,indices,roam=roam)
     catalog = read_json(ROOT/'assets/remotion/gl-transitions.json')
     shaders = {preset['name']: preset for preset in catalog['transitions']}
@@ -263,6 +333,8 @@ def build_review(plan_file, output, *, check_only=False):
         if (not shots and start != 0) or (shots and start <= shots[-1]['start']) or start >= duration:
             raise ValueError('分镜须从 0 开始并依旁白时间递增')
         kind = kinds[0]
+        if 'featured_view' in entry and (not roam or kind != 'model'):
+            raise ValueError('featured_view 只能用于三维漫游的独立场景模型')
         shot = dict(start=start, kind=kind, label=entry.get('label',''), credit=entry.get('credit',''))
         if roam:
             shot['role'] = entry.get('role')
@@ -270,9 +342,18 @@ def build_review(plan_file, output, *, check_only=False):
                 shot['roamPoster']=f'roam-{len(shots)}.mp4.cover.jpg'
             if kind=='model':
                 city_roam.attach(entry,shot,base,assets,cue_starts,fps)
+            elif entry.get('map')=='local' and 'poses' in entry:
+                city_roam.attach_camera(entry,shot,cue_starts,fps)
+                if entry.get('labelEn'):
+                    shot['labelEn']=entry['labelEn']
             elif entry.get('map')=='region':
-                shot.update(kind='model',region=True,model='districts.glb',poses=[],views=[],
-                            label=config['series'][-1]['name']+'全域',credit=config['attribution'])
+                if entry.get('role') == 'overview':
+                    shot.update(kind='model', model='street.glb', label=config['series'][-1]['name']+'城区',
+                                credit=spec.get('attribution') or config['attribution'])
+                    city_roam.attach_camera(entry, shot, cue_starts, fps)
+                else:
+                    shot.update(kind='model',region=True,model='districts.glb',poses=[],views=[],
+                                label=config['series'][-1]['name']+'全域',credit=config['attribution'])
                 kind='model'
                 shot['roamPoster']=f'roam-{len(shots)}.mp4.cover.jpg'
             elif intro_index and len(shots)<intro_index and (kind not in ('image','video') or not entry.get('credit')):
@@ -331,6 +412,8 @@ def build_review(plan_file, output, *, check_only=False):
     reveals, credits, report = story_review(plan, captions, indices, shots, voice, spoken_seconds, aligned.get('characters'))
     if roam:
         report['audio']=voice_check
+        if series and tour_preview is None:
+            report['series'] = standard
         report['links']={f"沿途故事 {i+1} · {link['name']}":dict(
             start=captions[indices[link['cue']]]['start'],
             end=captions[indices[link.get('through',link['cue'])]]['end'],
@@ -392,6 +475,7 @@ def build_review(plan_file, output, *, check_only=False):
             shots[-1]['end']=credits['start']
             model['stops'][-1]['end']=credits['start']
         roam_data = city_roam.compile_roam(plan,spec,model,shots,config,base,assets,report,fps,captions)
+        city_roam.credit_tracks(credits, shots, fps)
     elif mode == '3d':
         route_file = plan.get('route3d', '路线模型.json')
         if not (base / route_file).is_file():
@@ -465,9 +549,16 @@ def build_review(plan_file, output, *, check_only=False):
         duration = credits['end']
     output = (output or base).resolve()
     labels = [plan['title'], *(shot['label'] for shot in shots)]
-    # Very short cues retain the flight rather than flashing three unreadable views.
-    starlight = not opening.get('introFile') and opening['end']-opening['start'] >= 3
-    if starlight:
+    # Pick the opening once. A timed overlay must never hide the series flight.
+    opening_style = plan.get('intro_style', 'relief' if roam else 'starlight')
+    if opening_style not in ('relief', 'starlight') or (opening_style == 'relief' and mode != '3d'):
+        raise ValueError('intro_style 应为三维地图 relief 或历史版 starlight')
+    generated = not opening.get('introFile')
+    starlight = generated and opening_style == 'starlight' and opening['end']-opening['start'] >= 3
+    if generated and opening_style == 'relief':
+        opening['relief'] = city_roam.flight_settings(plan, opening, cue_starts)
+        labels.extend(opening['relief'][key] for key in ('seal', 'seriesTitle', 'originEn'))
+    if starlight or opening.get('relief'):
         labels.extend(p['name'] for p in config['places'])
         labels.extend(s['name'] for s in config['series'])
         labels.append(config['series'][-1].get('nameEn', ''))
@@ -512,12 +603,16 @@ def build_review(plan_file, output, *, check_only=False):
             raise ValueError('区县图遮挡三维漫游，请为区县图预留独立镜头')
     if check_only:
         return dict(report,duration=duration,fps=fps,cues=len(captions),shots=len(shots))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent, prefix='.city-review-') as tmp:
+    # Keep the entire route and framing, without waiting for a Blender render.
+    if cycles_proof is not None:
+        return cycles_samples(cycles_proof, fps, shots, assets, cycles_environment(base, shots))
+    destination = tour_preview if tour_preview is not None else output
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix='.city-review-') as tmp:
         tmp = Path(tmp)
         data = tmp/'build.json'
         media = [[str(p), name] for p,name in assets.items()]
-        if starlight:
+        if starlight and tour_preview is None:
             from city_starlight import prepare_starlight
             opening['starlight'], layers = prepare_starlight(config, model['stops'] if model else [], tmp)
             media.extend(layers)
@@ -546,10 +641,19 @@ def build_review(plan_file, output, *, check_only=False):
                 media.extend(overview_maps(model, texture, tmp))
                 doc['routeStops'] = model['stops']
                 media.append([str(texture), 'terrain-texture'])
-        data.write_text(json.dumps(dict(doc=doc, assets=media, model=model),
-                                   ensure_ascii=False), encoding='utf-8')
+        if tour_preview is not None or series:
+            tour_doc = dict(doc, roam=dict(doc['roam'], tourPreview=True))
+            data.write_text(json.dumps(dict(doc=tour_doc, assets=media, model=model), ensure_ascii=False), encoding='utf-8')
+            from city_tour import build_tour
+
+            viewer = build_tour(data, media, base, tour_preview)
+            if tour_preview is not None:
+                return viewer
+            print(f'静音互动试逛已就绪 {viewer}', file=sys.stderr, flush=True)
+        env = cycles_environment(base, shots)
+        data.write_text(json.dumps(dict(doc=doc, assets=media, model=model), ensure_ascii=False), encoding='utf-8')
         ready = tmp/'review'
-        subprocess.run(['node', str(ROOT/'assets/city-story/build-review.mjs'), str(data), str(ready)], check=True)
+        subprocess.run(['node', str(ROOT/'assets/city-story/build-review.mjs'), str(data), str(ready)], check=True, env=env)
         export_captions(aligned, ready, ready/'media/narration.wav', plan.get('terms', []))
         if not roam:
             (ready/'城市前审核对.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -581,4 +685,15 @@ def build_review(plan_file, output, *, check_only=False):
         elif any(s['section'] or s['supplement'] for s in shots):
             (ready/'镜头节奏.json').write_text(json.dumps(pacing(shots), ensure_ascii=False, indent=2), encoding='utf-8')
         from preview_versions import publish
-        return publish(ready, output)
+        viewer = publish(ready, output, disposable_city_stage=bool(roam))
+        if series and plan.get('series_reference'):
+            from city_compare import compare_series
+
+            try:
+                pair_view = compare_series(base / plan['series_reference'], viewer.parent, base,
+                                           shots, report['coverage'])
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f'前审已生成，系列对照未完成，请核对参考版本和镜头配对。{exc}', file=sys.stderr)
+            else:
+                print(f'请逐镜复看系列对照 {pair_view}', file=sys.stderr)
+        return viewer

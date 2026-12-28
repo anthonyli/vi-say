@@ -10,6 +10,17 @@ TOPICS = ('代表风景', '吃', '喝', '游玩', '特色区县与周边', '城�
           '历史文化遗产', '展馆与展品', '学校', '本地企业与产品', '城市发展', '公共生活')
 INVITATION = '下一站想看哪座城？把地名留在评论里。'
 
+# Keep the general coverage keys stable. Each of these subjects also needs
+# identifying words in the narrated body of a full city tour.
+SERIES_SUBJECTS = {
+    '历史事件': ('历史事件', ('name', 'era')),
+    '吃': ('地方小吃', ('name',)),
+    '学校': ('大学', ('name',)),
+    '展馆与展品': ('博物馆与馆藏', ('name', 'exhibit')),
+    '地方诗文': ('诗人与作品', ('name', 'work', 'quote')),
+    '人物与文艺': ('代表人物', ('name', 'relation')),
+}
+
 
 def compact(text):
     return re.sub(r'[\W_]+', '', text).casefold()
@@ -19,6 +30,45 @@ def cue_index(ids, key):
     if not isinstance(key, str) or key not in ids:
         raise ValueError(f'本版口播中找不到 cue：{key}')
     return ids[key]
+
+
+def check_series_subjects(plan, captions, ids):
+    coverage = plan.get('coverage', {})
+    arrival = next((s for s in plan['shots'] if s.get('map') == 'local'), None)
+    if not arrival:
+        raise ValueError('完整城市漫游需要用 map: local 开始正文')
+    if 'cue' in arrival:
+        first = cue_index(ids, arrival['cue'])
+    else:
+        first = next((i for i, c in enumerate(captions)
+                      if c.get('start', -1) >= arrival['start']), len(captions))
+    end = cue_index(ids, plan['ending']['cue']) if plan.get('ending') else len(captions)
+    for topic, (label, fields) in SERIES_SUBJECTS.items():
+        item = coverage.get(topic)
+        if not item:
+            raise ValueError(f'完整城市漫游缺少{label}（coverage.{topic}）')
+        a = cue_index(ids, item.get('cue'))
+        b = cue_index(ids, item.get('through', item['cue']))
+        if not first <= a <= b < end:
+            raise ValueError(f'{label}须在沿途正文中讲到')
+        line = compact(''.join(c['text'] for c in captions[a:b + 1]))
+        seen = set()
+        for field in (*fields, 'detail'):
+            value = item.get(field)
+            word = compact(value) if isinstance(value, str) else ''
+            if (not word or word in seen or word not in line
+                    or field == 'detail' and any(word in identifier for identifier in seen)):
+                raise ValueError(f'{label}的 {field} 须单独填写并在指定正文中讲到')
+            seen.add(word)
+        if topic in ('学校', '展馆与展品', '地方诗文') and 'alternative' in item:
+            reason = item['alternative']
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError(f'{label}替代取材要登记查证依据 alternative')
+            continue
+        if topic == '学校' and not re.search('大学|学院|高等专科学校|高职', item['name']):
+            raise ValueError('请核对当地大学或高校全名')
+        if topic == '展馆与展品' and not re.search('博物馆|博物院', item['name']):
+            raise ValueError('请核对博物馆或博物院全名及具体馆藏')
 
 
 def check_forbidden_mentions(plan, visible_text):

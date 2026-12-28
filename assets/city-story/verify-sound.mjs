@@ -74,7 +74,13 @@ export function compareSound(reference, actual, props) {
   }
   // Legacy silent layout tests are not narrated episodes.
   if (!windows.length && !props.roam && !props.world && props.scope !== 'full') return { silent: true };
-  if (!windows.length || windows[0] > first.start + 0.25 || windows.at(-1) < last.end - 0.65)
+  // A matched quarter-second interval covers its entire span. For a short
+  // final interval, never count padding beyond the two decoded waveforms.
+  const matchedEnd = Math.min(
+    (windows.at(-1) ?? -1) + 0.25,
+    Math.min(reference.length, actual.length, end) / rate,
+  );
+  if (!windows.length || windows[0] > first.start + 0.25 || matchedEnd < last.end - 0.65)
     throw Error('请检查首句与末句，终混缺少有效信号');
   return { windows: windows.length, lowest, seconds: actual.length / rate };
 }

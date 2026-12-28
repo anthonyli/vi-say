@@ -7,6 +7,7 @@ import {buildHtmlPreview} from '../remotion/html-preview.mjs';
 import {prepareRuntime} from '../remotion/runtime.mjs';
 import {sealEdition} from './edition.mjs';
 import {buildRoute} from './build-route.mjs';
+import {renderShot} from './cycles.mjs';
 import {checkTour} from './check-roam.mjs';
 import {bakeTransitions} from './bake-transitions.mjs';
 import {checkCityEndingAndReveals, checkCityPictures, measureCityCaptions} from './measure-captions.mjs';
@@ -19,6 +20,13 @@ const preview = await buildHtmlPreview(doc, assets, target, {dir, nodeModules: p
   compositionEntry: fileURLToPath(new URL('./review.jsx', import.meta.url)),
 });
 await bakeTransitions(doc, target);
+// Finish long CPU jobs before launching the browser or loading the street GLB.
+const rendered = new Map();
+for (const shot of doc.shots) {
+  if (!shot.cycles) continue;
+  const config = {program: process.env.VISAY_BLENDER, cache: process.env.VISAY_CYCLES_CACHE};
+  rendered.set(shot.file, await renderShot(config, doc, shot, path.join(target,'media',shot.model)));
+}
 const previewUrl = pathToFileURL(preview).href;
 const require = createRequire(path.join(dir, 'package.json'));
 const {openBrowser} = require('@remotion/renderer');
@@ -26,7 +34,7 @@ const {openBrowser} = require('@remotion/renderer');
 process.chdir(dir);
 const browser = await openBrowser('chrome', {chromiumOptions:{gl:process.platform==='darwin'?'angle':'swangle'},browserExecutable: process.env.REMOTION_BROWSER_EXECUTABLE});
 try {
-  if (model) await buildRoute(model, path.resolve(target), require, browser, doc.map.series.at(-1).name, doc);
+  if (model) await buildRoute(model, path.resolve(target), require, browser, doc.map.series.at(-1).name, doc, rendered);
   const page = await browser.newPage({context: () => null, logLevel: 'error', indent: false,
     pageIndex: 0, onBrowserLog: null, onLog: () => {}});
   const failures = new Set();

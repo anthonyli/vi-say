@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {bundleForRender, loadRuntime} from './runtime.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export async function renderPreviewJobs(input, entry, jobs, {publicFiles}={}) {
+export async function renderPreviewJobs(input, entry, jobs, {publicFiles, onJobComplete}={}) {
   // Resolve the version once, including callers using the backward-compatible flat URL.
   let timeline;
   try {
@@ -68,7 +68,8 @@ export async function renderPreviewJobs(input, entry, jobs, {publicFiles}={}) {
     const options = {serveUrl, id: 'ApprovedPreview', inputProps: preview,
       chromiumOptions: {gl: process.env.VI_SAY_GL ?? (process.platform === 'darwin' ? 'angle' : 'swangle')}};
     const composition = await runtime.renderer.selectComposition(options);
-    for (const {destination,frameRange,still,muted=false,scale=1} of jobs) {
+    for (const job of jobs) {
+      const {destination,frameRange,still,muted=false,scale=1} = job;
       if (!Number.isFinite(scale) || scale <= 0) throw new Error('Expected a positive render scale');
       const frames = frameRange ?? (still === undefined ? [0, composition.durationInFrames - 1] : [still, still]);
       if (frames[0] < 0 || frames[0] > frames[1] || frames[1] >= composition.durationInFrames) throw new Error('Frame selection is outside the composition');
@@ -85,6 +86,7 @@ export async function renderPreviewJobs(input, entry, jobs, {publicFiles}={}) {
           },
         });
       }
+      await onJobComplete?.(job);
       console.log(JSON.stringify({output: destination, width: Math.round(composition.width * scale), height: Math.round(composition.height * scale),
         fps: composition.fps, frames, muted}));
     }

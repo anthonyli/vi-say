@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyEdition, digest, roamFiles, portableCopy } from './edition.mjs';
+import { withPictureCache, renderParts } from './render-parts.mjs';
 import { renderPreviewJobs } from '../remotion/render-preview.mjs';
 import { loadRuntime } from '../remotion/runtime.mjs';
 
@@ -26,15 +27,12 @@ export function pictureJobs(props, scratch) {
   return jobs;
 }
 
-async function renderRoam(dir, entry, props, files, scratch, movie) {
+async function renderRoam(dir, entry, props, files, scratch, movie, cache) {
   const jobs = pictureJobs(props, scratch);
-  const publicFiles = Object.keys(files).filter(
-    (n) => n === 'timeline.js' || (n.startsWith('media/') && !/\.(glb|js)$/.test(n)),
-  );
-  await renderPreviewJobs(dir, entry, jobs, { publicFiles });
+  const { renderer } = await loadRuntime();
+  await renderParts({ dir, entry, jobs, files, cache, fps: props.fps, renderer });
   const list = path.join(scratch, 'parts.ffconcat');
   await fs.writeFile(list, jobs.map((j) => 'file ' + path.basename(j.output) + '\n').join(''));
-  const { renderer } = await loadRuntime();
   const duration = String(Math.ceil(props.duration * props.fps) / props.fps);
   await renderer.RenderInternals.callFf({
     bin: 'ffmpeg',
@@ -44,6 +42,7 @@ async function renderRoam(dir, entry, props, files, scratch, movie) {
     args: [
       '-v',
       'error',
+      '-xerror',
       '-f',
       'concat',
       '-safe',
@@ -109,12 +108,11 @@ async function main() {
       if (error.code !== 'ENOENT') throw error;
     }
   }
-  const scratch = await fs.mkdtemp(path.join(dest, '.render-'));
-  try {
+  async function exportFilm(scratch, cache) {
     const movie = path.join(scratch, filename);
     // Use the frozen PCM master once. In particular a 24 kHz mono source
     // must not be mixed down or fractionally shifted by a browser audio graph.
-    if (files) await renderRoam(dir, entry, props, files, scratch, movie);
+    if (files) await renderRoam(dir, entry, props, files, scratch, movie, cache);
     else await renderPreviewJobs(dir, entry, [{ output: movie, scale: 1.5 }]);
     let report;
     try {
@@ -141,6 +139,11 @@ async function main() {
     }
     await fs.link(movie, final);
     console.log(final);
+  }
+  if (files) return withPictureCache(dest, exportFilm);
+  const scratch = await fs.mkdtemp(path.join(dest, '.render-'));
+  try {
+    await exportFilm(scratch);
   } finally {
     await fs.rm(scratch, { recursive: true, force: true });
   }

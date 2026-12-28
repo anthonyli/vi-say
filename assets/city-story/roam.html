@@ -85,6 +85,15 @@
     #back {
       margin-left: auto;
     }
+    #feature {
+      position: absolute;
+      left: 3.5%;
+      bottom: 16%;
+      background: #5a2317ee;
+      color: #fff0ce;
+      border-color: #ffcd81bf;
+    }
+    #feature:hover { background: #893f22; }
     #error,
     #loading {
       position: absolute;
@@ -102,25 +111,33 @@
         gap: 1px;
       }
       aside button {
-        padding: 0.4em;
+        font-size: clamp(9px, 2.64cqw, 12px);
+        padding: 0.45em 0.22em;
       }
       footer > * {
-        padding: 0.5em;
+        font-size: clamp(9px, 2.65cqw, 12px);
+        padding: 0.54em 0.38em;
       }
+      footer select { min-width: 0; }
+      footer button, footer a { white-space: nowrap; }
       footer {
         left: 1%;
         right: 1%;
       }
+      #feature { left: 1%; bottom: 21%; padding: .48em .84em; }
+      #view { padding-inline: .32em; }
+      footer:has(#orbit:not([hidden])) #detail { display: none; }
     }
   </style>
   <main>
-    <canvas width="1920" height="1080" aria-label="三维视图，可拖动旋转和滚轮缩放"></canvas>
+    <canvas width="1920" height="1080" aria-label="三维视图。拖动旋转，滚轮或双指缩放，细看模型时双指平移。" title="拖动旋转，指向细节滚轮放大。双指可缩放和平移。"></canvas>
+    <button id="feature" hidden></button>
     <nav aria-label="景别"></nav>
     <aside>
-      <button id="night">昼夜</button><button id="names">地名</button><button id="home">复位</button>
+      <button id="overview">俯瞰</button><button id="area" hidden>区县</button><button id="night">昼夜</button><button id="names">地名</button><button id="home">复位</button>
     </aside>
     <footer>
-      <button class="primary" id="run">开始漫游</button
+      <button id="orbit" hidden>环绕</button><button class="primary" id="run">开始漫游</button
       ><select id="district" aria-label="选择区县" hidden></select
       ><select id="stop" aria-label="选择站点"></select
       ><select id="detail" aria-label="细看模型"></select

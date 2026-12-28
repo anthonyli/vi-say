@@ -6,6 +6,7 @@ import {createRoot} from 'react-dom/client';
 import {Player} from '@remotion/player';
 import previewContent from 'vi-say-preview-composition';
 import {captionAtTime, firstCaptionFrame} from '../effects/captions.mjs';
+import {overviewHref, sceneHref} from '../city-navigation.mjs';
 
 function clock(frames, fps) {
   const seconds = Math.max(0, Math.round(frames / fps));
@@ -26,7 +27,7 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
   function explore(query){
     resume.current=playerRef.current.isPlaying();
     playerRef.current.pause();
-    setTour('./城市全景.html?frame='+frameRef.current+'&'+query);
+    setTour(sceneHref(frameRef.current, query));
   }
   function beginDrag(e){
     if(e.button!==0 || !e.isPrimary || e.target.closest('button'))return;
@@ -155,7 +156,7 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
     {roam&&<header className="tour-bar">
       <strong>城市介绍系列片　/　{roam.english||roam.city}</strong>
       <button type="button" data-start-tour="" onClick={()=>explore('tour=1')}>路线漫游</button>
-      <a href={current?.roam?'./城市全景.html?frame='+frame:'./城市全景.html'}>城市全景 ↗</a></header>}
+      <a href={overviewHref(frame)} title={`俯瞰${roam.city || '本城'}三维全景`}>城市全景 <span aria-hidden="true">↗</span></a></header>}
     <h1>{title}</h1>
     {shaderUnavailable
       ? <p className="warn">当前浏览器无法使用 {shaderUnavailable}，前审以叠化代替 shader 转场。</p>

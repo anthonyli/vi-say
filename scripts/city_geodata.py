@@ -99,10 +99,13 @@ def build(streets, attribution, elevation=None):
         return [round((a - x) * unit, 4), round((b - y) * unit, 4)]
 
     roads, water, landmarks, buildings, trees, stops, paint = [], [], [], [], [], [], []
+    street_lights = []
     estimates = 0
     for kind, coords, tags in rows:
         name = (tags.get('name') or '').strip()
         if kind == 'Point':
+            if tags.get('highway') == 'street_lamp':
+                street_lights.append(local(coords))
             if tags.get('natural') == 'tree':
                 trees.append(local(coords))
             if name:
@@ -147,6 +150,7 @@ def build(streets, attribution, elevation=None):
         raise ValueError('请提供至少两个序号不同的路线点，或在建项后配置站点')
     if estimates:
         notes.append(f'{estimates} 栋建筑按楼层或街区常见尺度示意')
+    notes.append('沿街铺装和停放车辆为示意')
     scale = 3072 / max(w, h)
     base = '#e2dbc7'
     texture = Image.new('RGB', (max(2, round(w * scale)), max(2, round(h * scale))), base)
@@ -167,6 +171,8 @@ def build(streets, attribution, elevation=None):
         gh=lines,
         dem=dem,
         trees=trees,
+        streetLights=street_lights,
+        streetscape=True,
         buildings=buildings,
         surface='vector',
         verticalScale=1 / UNITS,

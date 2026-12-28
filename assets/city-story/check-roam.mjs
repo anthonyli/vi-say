@@ -37,17 +37,20 @@ export async function checkTour() {
     }
   }
   await wait((v) => v.station === '0' && v.pose, '初始街区');
-  if (tabs.length !== 3 || tabs.some((b, i) => b.textContent !== roam.labels[i]))
+  if (tabs.length !== 3 || tabs.some((b, i) => b.textContent !== (i === 0 ? '城市全景' : roam.labels[i])))
     throw Error('三维景别与正片不同');
   if (
-    $('#stop').options.length !== stops.length ||
+    [...$('#stop').options].filter((o) => !o.disabled).length !== stops.length ||
     $('#district').options.length !== map.districts.features.length + 1 ||
     $('#detail').options.length !==
-      new Set(shots.filter((s) => s.model && !s.region).map((s) => s.model)).size + 1
+      new Set(shots.filter((s) => s.model && !s.region && s.role !== 'overview').map((s) => s.model)).size + 1
   )
     throw Error('三维站点、区县或地标列表不完整');
   layout();
   tabs[0].click();
+  await wait((v) => v.overview === '1' && location.hash === '#overview', '主城俯瞰');
+  layout();
+  $('#area').click();
   await wait((v) => v.view === '0' && !$('#district').hidden, '全市');
   choose('#district', 1);
   await wait((v) => v.district === '0' && location.hash === '#city-0', '选择区县');
@@ -64,12 +67,41 @@ export async function checkTour() {
     choose('#detail', 1);
     await wait((v) => v.view === '2' && location.hash.startsWith('#model-'), '实物细看');
     layout();
+    const pose = read().pose.split(',').map(Number);
+    const box = canvas.getBoundingClientRect();
+    function touch(type, pointerId, x) {
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId,
+          pointerType: 'touch',
+          clientX: box.left + box.width * x,
+          clientY: box.top + 0.44 * box.height,
+        }),
+      );
+    }
+    touch('pointerdown', 11, 0.4);
+    touch('pointerdown', 12, 0.6);
+    touch('pointermove', 12, 0.7);
+    touch('pointerup', 12, 0.7);
+    touch('pointerup', 11, 0.4);
+    await wait((v) => {
+      const after = v.pose.split(',').map(Number);
+      return (
+        after.every(Number.isFinite) &&
+        Math.abs(after[5] / pose[5] - 2 / 3) < 0.03 &&
+        after.slice(0, 3).some((x, i) => Math.abs(x - pose[i]) > pose[5] * 1e-5)
+      );
+    }, '双指平移与缩放');
+    $('#home').click();
+    await wait((v) => v.pose === pose.join(','), '复位后检查模型机位');
   }
   location.hash = '#route-0';
   await wait((v) => v.station === '0' && +v.frame === stops[0].first, '路线直达');
   $('#run').click();
   await wait((v) => +v.frame > stops[0].first, '自动漫游');
   $('#run').click();
-  await wait((v) => $('#back').hash === '#frame-' + v.frame, '返回正片');
+  if (roam.tourPreview) {
+    if (!$('#back').hidden || $('#back').hasAttribute('href')) throw Error('独立试逛不应链接到尚未生成的正片');
+  } else await wait((v) => $('#back').hash === '#frame-' + v.frame, '返回正片');
   return issues;
 }

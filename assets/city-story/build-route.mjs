@@ -4,14 +4,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {bakeRoam} from './bake-roam.mjs';
-export async function buildRoute(model, target, require, browser, city, doc) {
+export async function buildRoute(model, target, require, browser, city, doc, rendered) {
   const media = path.join(target, 'media');
   // file:// WebGL textures require a same-origin data URL. Keep it separate
   // from geometry so a route-only edit reuses the same texture blob.
   const textureFile = path.join(media, 'terrain-texture');
   if(model.roam && model.cityAsset) {
     const page=await browser.newPage({context:()=>null,logLevel:'error',indent:false,pageIndex:0,onBrowserLog:null,onLog:()=>{}});
-    try {await bakeRoam(target,doc,require,page,model.cityAsset)}
+    try {await bakeRoam(target,doc,require,page,model.cityAsset,rendered)}
     finally {await page.close()}
     return;
   }
@@ -62,12 +62,15 @@ export async function buildRoute(model, target, require, browser, city, doc) {
       }
       throw Error('三维模型或纹理加载失败');
     });
+    const sites = await Promise.all((model.streetModels ?? []).map(async item => ({
+      ...item, bytes: (await fs.readFile(path.join(media, item.file))).toString('base64'),
+    })));
     await fs.writeFile(
       path.join(target, '城市模型.glb'),
-      Buffer.from(await page.evaluate(() => window.exportCity()), 'base64'),
+      Buffer.from(await page.evaluate(rows => window.exportCity(rows), sites), 'base64'),
     );
     if (model.roam) {
-      await bakeRoam(target,doc,require,page,model.cityAsset);
+      await bakeRoam(target,doc,require,page,model.cityAsset,rendered);
       return;
     }
     if (model.stops.some(stop => stop.cityPanorama?.file === 'city-wide-model.jpg')) {

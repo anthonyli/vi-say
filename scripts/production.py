@@ -317,11 +317,20 @@ def main():
     a = sub.add_parser('city-blender',help='Create an editable .blend using the actual saved camera samples')
     a.add_argument('version',type=Path)
     a.add_argument('--output',type=Path,required=True)
+    a = sub.add_parser('city-compare', help='Compare synchronized clips in two numbered city reviews')
+    a.add_argument('older', type=Path)
+    a.add_argument('newer', type=Path)
+    a.add_argument('--output', type=Path, required=True)
+    selection = a.add_mutually_exclusive_group()
+    selection.add_argument('--frames', nargs='+', type=int, help='Use full-film frame numbers, starting at zero')
+    selection.add_argument('--pairs', type=Path, help='跨城市同类镜头对照 JSON，按两版时间轴分别选镜头')
     a = sub.add_parser('city-review', help='Build or preflight the synced 3D city episode')
     a.add_argument('plan', type=Path)
     choice=a.add_mutually_exclusive_group(required=True)
     choice.add_argument('--output-dir', type=Path)
     choice.add_argument('--check-only',action='store_true',help='Check the current city, timed route, GLBs, script and WAV before baking')
+    choice.add_argument('--tour-preview', type=Path, help='Build a standalone interactive WebGL tour before rendering the film')
+    choice.add_argument('--cycles-proof', type=Path, help='Render first, middle, last and cue frames of each Cycles shot to a new directory')
     a=sub.add_parser('init');a.add_argument('directory',type=Path);a.add_argument('--title',required=True);a.add_argument('--subtitle',required=True);a.add_argument('--series',default='小龙实战');a.add_argument('--preset',choices=PRESETS,default='comic');a.add_argument('--template',choices=TEMPLATES,default='story')
     a.add_argument('--prompt-file', type=Path, help='Save the original UTF-8 production brief in the new project')
     for name in ['covers','compile','render']:
@@ -391,6 +400,10 @@ def main():
                      city_glb=args.city_glb,origin=args.origin,dry=args.voice_only,
                      streets=args.streets, attribution=args.attribution,elevation=args.dem))
         return
+    if args.command == 'city-compare':
+        from city_compare import compare
+        print(compare(args.older, args.newer, args.output, args.frames, pairs=args.pairs))
+        return
     if args.command == 'city-blender':
         from city_blender import export
         from preview_versions import selected_city_version
@@ -401,7 +414,8 @@ def main():
         return
     if args.command == 'city-review':
         from city_production import build_review
-        result=build_review(args.plan, args.output_dir,check_only=args.check_only)
+        result=build_review(args.plan, args.output_dir, check_only=args.check_only,
+                            cycles_proof=args.cycles_proof, tour_preview=args.tour_preview)
         print(json.dumps(result,ensure_ascii=False,indent=2) if args.check_only else result)
         return
     if args.command=='catalog':

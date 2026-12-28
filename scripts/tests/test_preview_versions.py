@@ -16,6 +16,47 @@ from city_editorial import check_opening_invitation, script_coverage
 
 
 class PreviewVersions(unittest.TestCase):
+    def test_disposable_city_stage_hands_off_only_private_rendered_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root = base/'前审'
+            stage = base/'.city-review-test'/'review'
+            (stage/'media').mkdir(parents=True)
+            (stage/'index.html').write_text('First')
+            (stage/'city-edition.json').write_text('{}')
+            clip = stage/'media'/'bridge.mp4'
+            clip.write_bytes(b'generated')
+            inode = clip.stat().st_ino
+            source = base/'editable.glb'
+            source.write_bytes(b'model')
+            (stage/'media'/'model.glb').hardlink_to(source)
+            first = publish(stage, root, disposable_city_stage=True).parent
+            self.assertFalse(clip.exists())
+            self.assertEqual((first/'media'/'bridge.mp4').stat().st_ino, inode)
+            self.assertFalse(source.samefile(first/'media'/'model.glb'))
+            self.assertEqual((first/'media'/'bridge.mp4').stat().st_mode & 0o222, 0)
+            source.write_bytes(b'revised')
+            self.assertEqual((first/'media'/'model.glb').read_bytes(), b'model')
+            (stage/'index.html').write_text('Next')
+            (stage/'city-edition.json').write_text('{}')
+            clip.write_bytes(b'generated')
+            second = publish(stage, root, disposable_city_stage=True).parent
+            self.assertTrue((first/'media'/'bridge.mp4').samefile(second/'media'/'bridge.mp4'))
+            self.assertEqual((second/'media'/'model.glb').read_bytes(), b'revised')
+
+    def test_disposable_option_rejects_an_authored_preview_or_unsealed_stage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            for folder in ['authored', '.city-review-unfinished']:
+                stage = base/folder/'review'
+                stage.mkdir(parents=True)
+                (stage/'index.html').write_text('original')
+                if folder == 'authored':
+                    (stage/'city-edition.json').write_text('{}')
+                with self.assertRaisesRegex(ValueError, 'disposable'):
+                    publish(stage, base/'preview', disposable_city_stage=True)
+                self.assertEqual((stage/'index.html').read_text(), 'original')
+
     def test_city_share_uses_selected_manifest_after_media_changes(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)/'前审'

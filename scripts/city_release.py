@@ -70,7 +70,10 @@ def check_render(items, audit):
 
 def finalize(ready, doc, raw, report, plan, *, dry=None):
     from check_delivery import check
+    from city_series import current, rendered
 
+    if current(plan):
+        report['roam']['rendered'] = rendered(ready, doc)
     blend = plan.get('blender', 'auto')
     if blend not in ('auto', True, False):
         raise ValueError('blender 选 auto、true 或 false')

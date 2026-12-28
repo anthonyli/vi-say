@@ -1,0 +1,458 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>城市镜头对照</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ground: #0d171b;
+        --panel: #152329;
+        --ink: #f2eee2;
+        --muted: #afbec1;
+        --gold: #f7c980;
+        --edge: #324248;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--ground);
+        color: var(--ink);
+        font:
+          15px/1.5 system-ui,
+          'PingFang SC',
+          sans-serif;
+      }
+      main {
+        width: min(1840px, 94vw);
+        margin: 0 auto;
+        padding: clamp(22px, 3.2vw, 56px) 0 32px;
+      }
+      nav,
+      header,
+      .bar,
+      figcaption,
+      .row {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      header {
+        align-items: flex-end;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--edge);
+        padding-bottom: 20px;
+      }
+      small {
+        letter-spacing: 0.17em;
+        color: var(--gold);
+        font-size: 12px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font:
+          600 clamp(24px, 2.3vw, 38px)/1.35 'Songti SC',
+          'Noto Serif CJK SC',
+          serif;
+        margin-top: 8px;
+      }
+      h2 {
+        font-size: clamp(17px, 1.5vw, 25px);
+        font-weight: 540;
+      }
+      p {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .row {
+        margin: 20px 0;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: clamp(10px, 1.6vw, 22px);
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+      figcaption {
+        padding-bottom: 9px;
+        font-size: 14px;
+        justify-content: flex-start;
+        color: var(--muted);
+      }
+      figcaption a {
+        margin-left: auto;
+        white-space: nowrap;
+        color: var(--gold);
+        text-underline-offset: 0.24em;
+      }
+      figcaption span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      strong {
+        font:
+          600 14px/1.6 ui-monospace,
+          monospace;
+        letter-spacing: 0.055em;
+        color: var(--ink);
+      }
+      figure + figure strong {
+        color: var(--gold);
+      }
+      video {
+        width: 100%;
+        display: block;
+        aspect-ratio: 16/9;
+        background: #081217;
+        border: 1px solid #23363b;
+        object-fit: contain;
+        cursor: pointer;
+      }
+      .bar {
+        padding: 14px 0 21px;
+        border-bottom: 1px solid var(--edge);
+      }
+      .buttons {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--edge);
+        color: var(--ink);
+        background: transparent;
+        padding: 7px 13px;
+        cursor: pointer;
+        white-space: nowrap;
+        border-radius: 5px;
+      }
+      button:hover {
+        background: var(--panel);
+        border-color: var(--muted);
+      }
+      :focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      #play {
+        background: var(--gold);
+        color: #1b2524;
+        border-color: var(--gold);
+        font-weight: 600;
+        min-width: 72px;
+      }
+      input {
+        width: 100%;
+        min-width: 0;
+        flex: 1;
+        accent-color: var(--gold);
+        cursor: pointer;
+      }
+      output {
+        font:
+          14px ui-monospace,
+          monospace;
+        color: var(--muted);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      nav {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 20px 0 13px;
+      }
+      nav button {
+        text-align: left;
+        font-size: 14px;
+      }
+      nav button span {
+        color: #a0b0b5;
+        font:
+          12px ui-monospace,
+          monospace;
+        margin-right: 9px;
+      }
+      nav button[aria-current='true'] {
+        border-color: var(--gold);
+        background: #342e21;
+        color: var(--gold);
+      }
+      nav button[aria-current='true'] span {
+        color: var(--gold);
+      }
+      #message {
+        color: var(--gold);
+      }
+      @media (max-width: 800px) {
+        main {
+          width: 92vw;
+          padding-top: 18px;
+        }
+        .pair {
+          grid-template-columns: 1fr;
+        }
+        .row {
+          margin: 12px 0;
+        }
+        figcaption {
+          font-size: 12px;
+          padding-bottom: 5px;
+        }
+        .bar {
+          flex-wrap: wrap;
+          gap: 8px;
+          padding-bottom: 12px;
+        }
+        .bar input {
+          order: -1;
+          flex: 0 0 100%;
+          margin: 0;
+        }
+        header {
+          padding-bottom: 12px;
+          gap: 6px;
+        }
+        button {
+          padding: 6px 9px;
+          font-size: 14px;
+        }
+        nav {
+          flex-wrap: nowrap;
+          overflow: auto;
+          margin-top: 10px;
+          padding: 5px 0 9px;
+        }
+        output,
+        p {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <small>城市系列　 /　 建筑与街巷</small>
+          <h1 id="title"></h1>
+        </div>
+        <p id="guide"></p>
+      </header>
+      <div class="row">
+        <h2 id="subject"></h2>
+        <output id="position"></output>
+      </div>
+      <div class="pair">
+        <figure>
+          <figcaption>
+            <strong></strong><span></span><a target="_blank" rel="noopener" hidden>进入三维场景 ↗</a>
+          </figcaption>
+          <video muted playsinline preload="auto" aria-label="参考镜头"></video>
+        </figure>
+        <figure>
+          <figcaption>
+            <strong></strong><span></span><a target="_blank" rel="noopener" hidden>进入三维场景 ↗</a>
+          </figcaption>
+          <video muted playsinline preload="auto" aria-label="本版镜头"></video>
+        </figure>
+      </div>
+      <div class="bar">
+        <div class="buttons">
+          <button id="play" type="button">播放</button
+          ><button id="prev" type="button" aria-label="上一帧">−1 帧</button
+          ><button id="next" type="button" aria-label="下一帧">+1 帧</button>
+        </div>
+        <input type="range" id="frame" step="1" aria-label="全片帧号" />
+        <output id="clock" for="frame"></output>
+      </div>
+      <nav aria-label="镜头列表"></nav>
+      <p role="status" id="message"></p>
+      <p>点击画面或按空格播放与暂停，左右方向键逐帧查看。当前片段会循环播放。</p>
+    </main>
+    <script type="application/json" id="comparison">
+      /*CITY_COMPARISON*/
+    </script>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const data = JSON.parse(byId('comparison').textContent);
+      const videos = Array.from(document.querySelectorAll('video'));
+      const labels = Array.from(document.querySelectorAll('figcaption span'));
+      const tours = Array.from(document.querySelectorAll('figcaption a'));
+      const range = byId('frame'),
+        play = byId('play'),
+        fps = data.fps;
+      const two = (n) => String(n).padStart(2, '0');
+      const time = (f) => two(Math.floor(f / (fps * 60))) + ':' + two(Math.floor(f / fps) % 60);
+      byId('title').textContent = document.title = data.title;
+      byId('guide').textContent = data.paired
+        ? '左侧参考镜头跟随右侧本片进度。按镜头内的相对位置对照，播放速度会有调整。此页静音。'
+        : data.sameNarration
+          ? '同一段旁白，按全片帧号对照画面。此页静音。'
+          : '两版按时间对齐，旁白可能不同。此页静音。';
+      document.querySelectorAll('strong').forEach((el, i) => {
+        el.textContent = data.versions[i].toUpperCase();
+      });
+      let cut,
+        tracks,
+        frame = 0,
+        running = false,
+        token = 0,
+        animation;
+      const controls = data.cuts.map((c, i) => {
+        const b = document.createElement('button'),
+          stamp = document.createElement('span');
+        stamp.textContent = time(c.frame);
+        b.append(stamp, document.createTextNode(c.label));
+        b.addEventListener('click', () => choose(i));
+        document.querySelector('nav').append(b);
+        return b;
+      });
+      // The current edition owns the slider and clock. A source clip can
+      // contain fewer frames than its edited span after a narration change.
+      const span = (track) => track.last - track.first;
+      const localFrame = (track, value) => data.paired
+        ? Math.round(((value - cut.start) * (span(track) - 1)) / Math.max(1, cut.end - cut.start - 1))
+        : value - track.first;
+      const sourceFrame = (track, value) => Math.floor((localFrame(track, value) * track.sourceFrames) / span(track));
+      const speed = (track) => data.paired
+        ? (track.sourceFrames * fps) / (track.fps * (cut.end - cut.start))
+        : track.sourceFrames / span(track);
+      function position(value) {
+        frame = Math.max(cut.start, Math.min(cut.end - 1, value));
+        range.value = String(frame);
+        byId('clock').textContent = data.paired
+          ? '参考 ' + (tracks[0].first + localFrame(tracks[0], frame)) + ' 帧 · 本片 ' + frame + ' 帧'
+          : time(frame) + ' · 第 ' + frame + ' 帧';
+        tours.forEach((link, i) => {
+          const track = tracks[i];
+          if (track.tour) link.href = track.tour + '?frame=' + (track.first + localFrame(track, frame));
+        });
+      }
+      function seek(v, i) {
+        if (v.readyState < 1) return;
+        const track = tracks[i];
+        if (running) {
+          // Use continuous time on resume so a repeated frame never jumps backwards.
+          v.playbackRate = speed(track);
+          v.currentTime = ((frame - (data.paired ? cut.start : track.first)) * v.playbackRate) / fps;
+        } else {
+          v.currentTime = (sourceFrame(track, frame) + 0.12) / track.fps;
+        }
+      }
+      function stop() {
+        ++token;
+        running = false;
+        cancelAnimationFrame(animation);
+        videos.forEach((v) => v.pause());
+        play.textContent = '播放';
+      }
+      function jump(value) {
+        stop();
+        position(value);
+        videos.forEach(seek);
+      }
+      function choose(i) {
+        stop();
+        cut = data.cuts[i];
+        tracks = [cut.before, cut.after];
+        byId('message').textContent = '';
+        range.min = String(cut.start);
+        range.max = String(cut.end - 1);
+        position(cut.frame);
+        byId('subject').textContent = cut.label;
+        byId('position').textContent = two(i + 1) + ' / ' + two(data.cuts.length);
+        controls.forEach((el, j) => el.setAttribute('aria-current', String(i === j)));
+        const nav = controls[i].parentElement;
+        if (nav.scrollWidth > nav.clientWidth) {
+          const tab = controls[i].getBoundingClientRect(),
+            bounds = nav.getBoundingClientRect();
+          if (tab.left < bounds.left || tab.right > bounds.right) nav.scrollLeft += tab.left - bounds.left;
+        }
+        videos.forEach((v, j) => {
+          labels[j].textContent = tracks[j].title;
+          tours[j].hidden = !tracks[j].tour;
+          tours[j].onclick = () => {
+            jump(frame);
+          };
+          v.onloadedmetadata = () => seek(v, j);
+          v.src = tracks[j].url;
+          v.load();
+        });
+      }
+      function tick(id) {
+        if (!running || id !== token) return;
+        const left = videos[0],
+          right = videos[1];
+        const t = (right.currentTime * fps) / speed(tracks[1]) + tracks[1].first;
+        if (t >= cut.end - 0.06 || right.ended) {
+          jump(cut.start);
+          start();
+          return;
+        }
+        position(Math.floor(t + 0.001));
+        const expected = ((t - (data.paired ? cut.start : tracks[0].first)) * speed(tracks[0])) / fps;
+        if (Math.abs(left.currentTime - expected) * tracks[0].fps > 1.05 && !left.seeking && !left.ended)
+          left.currentTime = expected;
+        animation = requestAnimationFrame(() => tick(id));
+      }
+      async function start() {
+        if (running) return;
+        if (frame >= cut.end - 1) jump(cut.start);
+        const id = ++token;
+        running = true;
+        play.textContent = '暂停';
+        try {
+          videos.forEach(seek);
+          await Promise.all(videos.map((v) => v.play()));
+          if (id === token) tick(id);
+        } catch (e) {
+          if (id !== token) return;
+          stop();
+          byId('message').textContent = '视频未能播放，请检查两版前审及共享资源目录。';
+        }
+      }
+      function toggle() {
+        if (running) jump(frame);
+        else start();
+      }
+      videos.forEach((v) => {
+        v.addEventListener('click', toggle);
+        v.addEventListener('error', () => {
+          stop();
+          byId('message').textContent = '找不到本地视频，请保留两版前审和共享资源的相对位置。';
+        });
+      });
+      play.onclick = toggle;
+      range.oninput = () => jump(Number(range.value));
+      byId('prev').onclick = () => jump(frame - 1);
+      byId('next').onclick = () => jump(frame + 1);
+      document.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.altKey || e.ctrlKey) return;
+        if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
+          e.preventDefault();
+          toggle();
+        }
+        if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+          e.preventDefault();
+          jump(frame + (e.code === 'ArrowLeft' ? -1 : 1));
+        }
+      });
+      choose(0);
+    </script>
+  </body>
+</html>
