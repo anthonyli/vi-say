@@ -10,13 +10,16 @@ from contextlib import contextmanager
 from datetime import date, datetime
 import fnmatch
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import shutil
 import stat
 import tempfile
+from urllib.parse import unquote, urlsplit
 import zipfile
 from zoneinfo import ZoneInfo
 
@@ -33,7 +36,7 @@ KINDS = {
 }
 RESOURCES = {'.ttf', '.otf', '.woff', '.woff2', '.safetensors', '.onnx', '.rnnn'}
 RESERVED = {'README.md', 'SHA256SUMS.txt'}
-PLAN_SCHEMA = 4
+PLAN_SCHEMA = 5
 
 
 def manifest_schema():
@@ -50,7 +53,9 @@ def manifest_schema():
     properties = {
         'schema': {'enum': [1, 2]}, 'project': text,
         'date': {'type': 'string', 'pattern': r'^(日期待核对|[0-9]{4}-[0-9]{2}-[0-9]{2})$'},
-        'summary': text, 'sources': array(text),
+        'summary': text, 'sources': array(text), 'private_sources': array(text),
+        'html_replaces': array(fields({'source': text, 'entry': text, 'verification': text},
+                                      ['source', 'entry', 'verification'])),
         'files': array(fields({**mapping, 'kind': {'enum': sorted(KINDS)}}, ['source', 'to', 'kind'])),
         'resources': array(fields(mapping, ['source', 'to'])), 'discard': array(text),
         'packages': array(fields({'to': text, 'files': array(text)}, ['to', 'files'])),
@@ -101,23 +106,75 @@ def file_info(path):
         return fingerprint(stream)
 
 
-def inventory(root, sources, *, missing=False):
+def inventory(root, sources, *, missing=False, record_links=False):
+    def fail(error):
+        raise error
+
     result = {}
     for name in sources:
         folder = local(root, name)
         if missing and not folder.exists():
             continue
         require(folder.is_dir(), f'Missing source directory: {name}')
-        for parent, dirs, files in os.walk(folder, followlinks=False):
+        for parent, dirs, files in os.walk(folder, followlinks=False, onerror=fail):
             parent = Path(parent)
             result[parent.relative_to(root).as_posix()] = {'kind': 'directory'}
             for child in dirs + files:
                 p = parent / child
-                require(not p.is_symlink(), f'Relocate symlink inputs before archiving: {p}')
-            for child in files:
-                p = parent / child
-                result[p.relative_to(root).as_posix()] = {'kind': 'file', **file_info(p)}
+                key = p.relative_to(root).as_posix()
+                if p.is_symlink():
+                    require(record_links, f'Relocate symlink inputs before archiving: {p}')
+                    result[key] = {'kind': 'link', 'target': os.readlink(p)}
+                elif not p.is_dir():
+                    result[key] = {'kind': 'file', **file_info(p)}
     return result
+
+
+def project_entries(root, project):
+    """Inspect only the two project names. Never resolve a compatibility link."""
+    require(len(relative(project).parts) == 1, 'project must be one directory name')
+    entries = {}
+    for prefix in ('work', 'outputs'):
+        path = local(root, prefix) / project
+        name = f'{prefix}/{project}'
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        entry = {'device': info.st_dev, 'inode': info.st_ino}
+        if stat.S_ISLNK(info.st_mode):
+            entry.update(target=os.readlink(path), changed=info.st_ctime_ns)
+        else:
+            require(stat.S_ISDIR(info.st_mode), f'Expected a project directory: {name}')
+        entries[name] = entry
+    return entries
+
+
+def private_root(root, spec):
+    return local(root, f"private/archives/{spec['date']}/{spec['project']}")
+
+
+def check_private_links(base, retained, snapshot):
+    for name, item in snapshot.items():
+        if item['kind'] == 'link':
+            path = base / name
+            require(not os.path.isabs(item['target']) and
+                    any(path.resolve(strict=True).is_relative_to(base / folder) for folder in retained),
+                    f'Link would leave the private archive: {name}. Stage both original trees together.')
+
+
+def cleanup_plan(root, spec):
+    entries = project_entries(root, spec['project'])
+    retained = spec.get('private_sources', [])
+    folders = {name for name, entry in entries.items() if 'target' not in entry}
+    require(folders - set(spec['sources']) == set(retained),
+            'Include both project directories in sources or private_sources; run archive init again')
+    for name in retained:
+        dest = local(private_root(root, spec), name)
+        require(not dest.exists(), f'Private archive already exists: {dest}')
+        entries[name]['snapshot'] = inventory(root, [name], record_links=True)
+        check_private_links(root, retained, entries[name]['snapshot'])
+    return entries
 
 
 def validate_spec(root, spec):
@@ -137,8 +194,12 @@ def validate_spec(root, spec):
         require(len(p.parts) == 2 and p.parts[0] in {'work', 'outputs'},
                 'Cleanup sources must be work/<project> or outputs/<project>, never their parent or private/')
         local(root, source)
+    retained = spec.get('private_sources', [])
+    require(isinstance(retained, list) and len(retained) == len(set(retained))
+            and set(retained) <= {f"{parent}/{spec['project']}" for parent in ('work', 'outputs')} - set(sources),
+            'Private sources must be distinct, unselected directories of this project')
     require(isinstance(spec.get('files'), list) and spec['files'], 'Select at least one deliverable')
-    for name in ['resources', 'discard', 'packages']:
+    for name in ['resources', 'discard', 'packages', 'html_replaces']:
         require(isinstance(spec.get(name, []), list), f'{name} must be an array')
     for index, pattern in enumerate(spec.get('discard', [])):
         require(isinstance(pattern, str),
@@ -284,6 +345,53 @@ def check_archive_prompts(root, spec, snapshot):
         check_generation_inputs(root, snapshot, digests)
 
 
+class MovieLinks(HTMLParser):
+    """Check static links as well as the recorded playback test for scripted players."""
+    def __init__(self, page, selected):
+        super().__init__()
+        self.parent = PurePosixPath(page).parent
+        self.selected = selected
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if key not in ('href', 'src') or not value:
+                continue
+            url = urlsplit(value)
+            path = unquote(url.path)
+            if path.lower().endswith('.mp4') and url.scheme in ('', 'file'):
+                require(not url.scheme and not url.netloc and
+                        posixpath.normpath(self.parent / path) in self.selected,
+                        f'HTML still references an unselected MP4: {path}')
+
+
+def verified_replacements(root, spec, snapshot, files):
+    """Only an explicit offline check can classify an independent movie as redundant."""
+    entries = {row['to'] for row in files if row['kind'] == 'preview'
+               and PurePosixPath(row['to']).name == 'index.html'}
+    kept = {row['sha256'] for row in files}
+    omitted = {}
+    for row in spec.get('html_replaces', []):
+        require(isinstance(row, dict) and set(row) == {'source', 'entry', 'verification'}
+                and isinstance(row['verification'], str) and row['verification'].strip(),
+                'Record the same-version offline verification in html_replaces')
+        source = row['source']
+        require(row['entry'] in entries, 'Select the verified HTML entry as preview')
+        require(relative(source).suffix.lower() == '.mp4' and source not in omitted
+                and snapshot.get(source, {}).get('kind') == 'file', 'Expected a distinct inventoried MP4')
+        require(source != spec.get('approval', {}).get('source'), 'Keep the approved video')
+        require(snapshot[source]['sha256'] not in kept, 'HTML replacement conflicts with a selected video or dependency')
+        omitted[source] = snapshot[source]['sha256']
+    if omitted:
+        selected = {row['to'] for row in files}
+        for row in files:
+            if row['to'].lower().endswith('.html'):
+                parser = MovieLinks(row['to'], selected)
+                with source_stream(root, row) as stream:
+                    parser.feed(stream.read().decode('utf-8-sig'))
+                parser.close()
+    return omitted
+
+
 def make_plan(root, spec, *, allow_existing=False, plan_schema=PLAN_SCHEMA):
     root = Path(root).resolve()
     destination = validate_spec(root, spec)
@@ -318,6 +426,13 @@ def make_plan(root, spec, *, allow_existing=False, plan_schema=PLAN_SCHEMA):
             hashes[entry['sha256']] = entry['to']
             files.append(entry)
     used = {row['source'] for row in spec['files'] + spec.get('resources', [])}
+    if plan_schema >= 5:
+        cleanup = cleanup_plan(root, spec)
+        originals = {k: v for entry in cleanup.values() for k, v in entry.get('snapshot', {}).items()}
+        omitted = verified_replacements(root, spec, snapshot | originals, files)
+        used.update(omitted)
+    else:
+        require(not spec.get('private_sources') and not spec.get('html_replaces'), 'Create a new archive plan')
     discarded, unknown = [], []
     for name, info in snapshot.items():
         if info['kind'] != 'file' or name in used:
@@ -344,6 +459,8 @@ def make_plan(root, spec, *, allow_existing=False, plan_schema=PLAN_SCHEMA):
                 'Approved video hash differs from the file being archived')
     result = {'schema': plan_schema, 'root': str(root), 'spec': clean_spec, 'snapshot': snapshot,
               'files': files, 'resources': resources, 'aliases': aliases, 'discarded': discarded}
+    if plan_schema >= 5:
+        result.update(cleanup=cleanup, omitted_mp4=omitted)
     result['plan_id'] = plan_id(result)
     return result
 
@@ -466,10 +583,79 @@ def verify_sources(root, plan, *, partial=False):
         require(actual == expected, 'Sources changed after planning; create a fresh plan')
 
 
+def check_project_entries(root, plan, *, resume=False):
+    """Check both original names even when the deliverables came from staging."""
+    spec = plan['spec']
+    current = project_entries(root, spec['project'])
+    expected = plan['cleanup']
+    require(current.keys() <= expected.keys(), 'New project entry appeared; cleanup stopped')
+    for name, entry in expected.items():
+        identity = {k: v for k, v in entry.items() if k != 'snapshot'}
+        present = name in current
+        require((resume and not present) or current.get(name) == identity,
+                f'Project directory or link changed: {name}')
+        if not resume or name not in spec.get('private_sources', []):
+            continue
+        vault = private_root(root, spec)
+        dest = local(vault, name)
+        require(dest.exists() != present, f'Private archive missing or conflicting: {dest}')
+        if present:
+            require(inventory(root, [name], record_links=True) == entry['snapshot'],
+                    f'Private source changed: {name}')
+
+
+def verify_originals(root, plan):
+    spec = plan['spec']
+    for name in spec.get('private_sources', []):
+        vault = private_root(root, spec)
+        entry = plan['cleanup'][name]
+        dest = local(vault, name)
+        require(dest.is_dir(), f'Missing private archive: {dest}')
+        info = dest.stat()
+        require((info.st_dev, info.st_ino) == (entry['device'], entry['inode'])
+                and inventory(vault, [name], record_links=True) == entry['snapshot'],
+                f'Private archive verification failed: {dest}')
+        check_private_links(vault, spec['private_sources'], entry['snapshot'])
+
+
+def retain_originals(root, plan):
+    """Move inventoried originals as a unit, without following links or merging trees."""
+    spec = plan['spec']
+    for name in spec.get('private_sources', []):
+        source = local(root, name)
+        if not source.exists():  # A verified rename completed on a previous attempt.
+            continue
+        vault = private_root(root, spec)
+        dest = local(vault, name)
+        vault.mkdir(mode=0o700, parents=True, exist_ok=True)
+        dest.parent.mkdir(exist_ok=True)
+        require(not os.path.lexists(dest), f'Private archive already exists: {dest}')
+        source.rename(dest)
+    verify_originals(root, plan)
+
+
+def finish_cleanup(root, plan):
+    spec = plan['spec']
+    if plan['schema'] >= 5:
+        for name, entry in plan['cleanup'].items():
+            if 'target' not in entry:
+                continue
+            current = project_entries(root, spec['project']).get(name)
+            if current is None:
+                continue
+            require(current == entry, f'Project link changed during cleanup: {name}')
+            # Only the entry itself, even if dangling. Never resolve or remove its target.
+            (root / name).unlink()
+        require(not project_entries(root, spec['project']), 'Project cleanup incomplete')
+    for name in spec['sources']:
+        require(not os.path.lexists(local(root, name)), f'Source still exists: {name}')
+
+
 def validate_plan(root, plan):
-    require(plan.get('schema') in (1, 2, 3, PLAN_SCHEMA) and plan.get('root') == str(root), 'Plan belongs to a different project root')
+    require(plan.get('schema') in (1, 2, 3, 4, PLAN_SCHEMA) and plan.get('root') == str(root), 'Plan belongs to a different project root')
     require(plan.get('plan_id') == plan_id(plan), 'Plan changed; edit the manifest and create a new plan')
     destination = validate_spec(root, plan['spec'])
+    require(plan['schema'] >= 5 or not plan['spec'].get('private_sources'), 'Private sources require a new plan')
     sources = plan['spec']['sources']
     for name, info in plan['snapshot'].items():
         require(any(name == s or name.startswith(s + '/') for s in sources), 'Snapshot escapes cleanup scope')
@@ -512,9 +698,12 @@ def run_plan(root, plan):
             for row in plan['resources']:
                 require(file_info(local(root, row['to'])) == {k: row[k] for k in ['size','sha256']}, 'Preserved resource differs')
             if receipt['phase'] == 'complete':
+                verify_originals(root, plan)
                 return {'status': 'already_complete', 'archive': str(target)}
         else:
             verify_sources(root, plan)
+            if plan['schema'] >= 5:
+                check_project_entries(root, plan)
             require(make_plan(root, plan['spec'], allow_existing=True, plan_schema=plan['schema']) == plan, 'Plan does not match its source selection; create a fresh plan')
             if receipt is None:
                 require(not target.exists(), 'Destination already exists; no overwrite or merge')
@@ -542,6 +731,9 @@ def run_plan(root, plan):
                 index += f"用户原话：{quote}\n对应成片：`{name}` · SHA-256 `{approval['sha256']}`\n\n"
             if spec.get('no_prompt_reason'):
                 index += f"本期未使用提示词：{spec['no_prompt_reason']}\n\n"
+            for item in spec.get('html_replaces', []):
+                index += (f"同版 HTML `{item['entry']}` 已离线核验。{item['verification']}\n"
+                          f"省去独立整片 `{Path(item['source']).name}` · SHA-256 `{plan['omitted_mp4'][item['source']]}`\n\n")
             for row in plan['files']:
                 index += f"- `{row['to']}`"
                 if plan['schema'] >= 2 and row['kind'] == 'video':
@@ -552,11 +744,15 @@ def run_plan(root, plan):
             write_new(target/'README.md', index, staging)
             for package in spec.get('packages', []):
                 build_package(target, package, plan['aliases'], staging, plan['schema'])
-            names = [r['to'] for r in plan['files']] + ['README.md'] + [p['to'] for p in spec.get('packages', [])]
-            expected = {name: file_info(local(target, name)) for name in names}
+            # Bind the archive to planned bytes, not to whatever is on disk after copying.
+            expected = {r['to']: {k: r[k] for k in ('size', 'sha256')} for r in plan['files']}
+            for name in ['README.md'] + [p['to'] for p in spec.get('packages', [])]:
+                expected[name] = file_info(local(target, name))
             write_new(target/'SHA256SUMS.txt', ''.join(f"{expected[n]['sha256']}  {n}\n" for n in sorted(expected)), staging)
             require(verify_folder(target) == expected, 'Archive verification failed')
             verify_sources(root, plan)
+            if plan['schema'] >= 5:
+                check_project_entries(root, plan)
             receipt.update(phase='verified', artifacts=expected)
             save_json(receipt_path, receipt)
         # Never recursively delete a directory: only remove exact, hashed inventory entries.
@@ -564,6 +760,9 @@ def run_plan(root, plan):
         for row in plan['resources']:
             require(file_info(local(root, row['to'])) == {k: row[k] for k in ['size','sha256']}, 'Preserved resource changed before cleanup')
         verify_sources(root, plan, partial=True)
+        if plan['schema'] >= 5:
+            check_project_entries(root, plan, resume=True)
+            retain_originals(root, plan)
         for name, info in plan['snapshot'].items():
             if info['kind'] != 'file':
                 continue
@@ -576,6 +775,7 @@ def run_plan(root, plan):
             path = local(root, name)
             if path.exists():
                 path.rmdir()  # New/unplanned files keep their directory and abort cleanup.
+        finish_cleanup(root, plan)
         receipt['phase'] = 'complete'
         save_json(receipt_path, receipt)
         return {'status': 'complete', 'archive': str(target), 'files': len(plan['files']),
@@ -587,7 +787,8 @@ def main(argv=None, *, prog=None):
     ap.add_argument('--root', type=Path, default=Path.cwd(), help='Production project root; defaults to cwd')
     sub = ap.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init', help='Create a draft manifest with a read-only inventory')
-    init.add_argument('project'); init.add_argument('--source', action='append')
+    init.add_argument('project'); init.add_argument('--source', action='append',
+        help='Select a source tree. Unselected same-project originals are inventoried for private retention.')
     dates = init.add_mutually_exclusive_group()
     dates.add_argument('--date', default=datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat())
     dates.add_argument('--unknown-date', action='store_const', const='日期待核对', dest='date',
@@ -615,11 +816,15 @@ def main(argv=None, *, prog=None):
         require(relative(args.output).parts[:2] == ('.cache', 'archive'), 'Drafts/plans belong in .cache/archive/, outside cleanup directories')
         require(not output.exists(), 'Do not overwrite an existing manifest or plan')
     if args.command == 'init':
-        relative(args.project)
-        sources = args.source or [f'{prefix}/{args.project}' for prefix in ['work','outputs'] if (root/prefix/args.project).is_dir()]
+        entries = project_entries(root, args.project)
+        folders = [name for name, entry in entries.items() if 'target' not in entry]
+        sources = args.source or folders
         require(sources, 'No matching projects; specify --source work/<project> or outputs/<project>')
         draft = {'schema':1 if args.legacy else 2,'project':args.project,'date':args.date,'summary':'', 'sources':sources,
-                 'files':[],'resources':[],'discard':[],'packages':[]}
+                 'files':[],'resources':[],'discard':[],'packages':[], 'html_replaces':[]}
+        retained = [name for name in folders if name not in sources]
+        if retained:
+            draft['private_sources'] = retained
         if args.no_prompts_reason:
             draft['no_prompt_reason'] = args.no_prompts_reason
         # Validate scope before walking. Empty choices are intentional in a draft.
@@ -639,13 +844,19 @@ def main(argv=None, *, prog=None):
                     entry['members'] = [i.filename for i in z.infolist() if not i.is_dir()]
         save_json(output,draft,exclusive=True)
         result = {'draft':str(output),'files_to_classify':sum(i['kind']=='file' for i in draft['_inventory'].values())}
+        if retained:
+            result['private_sources'] = retained
     elif args.command == 'plan':
         spec = json.loads(local(root,args.manifest).read_text())
         result_plan = make_plan(root,spec)
         save_json(output,result_plan,exclusive=True)
         result = {'plan':str(output),'archive':f"archive/{spec['date']}/{spec['project']}",
                   'keep':[r['to'] for r in result_plan['files']], 'aliases':result_plan['aliases'],
-                  'preserve':[r['to'] for r in result_plan['resources']], 'discard_count':len(result_plan['discarded'])}
+                  'preserve':[r['to'] for r in result_plan['resources']], 'discard_count':len(result_plan['discarded']),
+                  'cleanup':spec['sources'],
+                  'omitted_mp4':result_plan['omitted_mp4'],
+                  'unlink':[n for n,e in result_plan['cleanup'].items() if 'target' in e],
+                  'private_moves':{n:str(private_root(root, spec)/n) for n in spec.get('private_sources', [])}}
     elif args.command == 'run':
         result = run_plan(root,json.loads(local(root,args.plan).read_text()))
     else:

@@ -3,6 +3,7 @@
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -43,6 +44,146 @@ class ArchiveTests(unittest.TestCase):
 
     def destination(self):
         return self.root/'archive'/self.spec['date']/self.spec['project']
+
+    def draft(self, *options):
+        script = Path(archive.__file__).with_name('production.py')
+        output = '.cache/archive/draft.json'
+        subprocess.run([sys.executable, str(script), 'archive', '--root', str(self.root),
+                        'init', 'demo', '--legacy', '--date', self.spec['date'], *options,
+                        '--output', output], check=True, capture_output=True)
+        draft = json.loads((self.root / output).read_text())
+        draft['summary'] = self.spec['summary']
+        return draft
+
+    def staged_draft(self):
+        self.put('work/stage/story.txt', b'script')
+        draft = self.draft('--source', 'work/stage')
+        draft['files'] = [{'source': 'work/stage/story.txt', 'to': 'story.txt', 'kind': 'script'}]
+        return draft
+
+    def test_staged_archive_keeps_original_trees_private_and_clears_all_three_entries(self):
+        other = self.put('work/other/active.txt', b'unrelated')
+        (self.root / 'work/demo/copy').symlink_to('../../outputs/demo/copy.txt')
+        draft = self.staged_draft()
+        self.assertCountEqual(draft['private_sources'], ['work/demo', 'outputs/demo'])
+        plan = archive.make_plan(self.root, draft)
+        archive.run_plan(self.root, plan)
+        for name in ('work/stage', 'work/demo', 'outputs/demo'):
+            self.assertFalse(os.path.lexists(self.root / name))
+        vault = self.root / 'private/archives' / draft['date'] / 'demo'
+        self.assertEqual((vault / 'work/demo/copy').read_bytes(), b'publication copy')
+        self.assertEqual((vault / 'work/demo/qa/check.json').read_bytes(), b'process report')
+        self.assertEqual((vault / 'outputs/demo/final.mp4').read_bytes(), b'finished video')
+        self.assertEqual(set(archive.verify_folder(self.destination())), {'story.txt', 'README.md'})
+        self.assertEqual(other.read_bytes(), b'unrelated')
+
+    def test_change_to_original_during_staged_copy_stops_cleanup(self):
+        plan = archive.make_plan(self.root, self.staged_draft())
+        original = archive.copy_verified
+
+        def resume_production(*args):
+            original(*args)
+            self.put('outputs/demo/copy.txt', b'edited after planning')
+
+        with patch.object(archive, 'copy_verified', side_effect=resume_production):
+            with self.assertRaises(ValueError):
+                archive.run_plan(self.root, plan)
+        self.assertEqual((self.root / 'outputs/demo/copy.txt').read_bytes(), b'edited after planning')
+        self.assertTrue((self.root / 'work/demo/qa/check.json').is_file())
+        self.assertTrue((self.root / 'work/stage/story.txt').is_file())
+
+    def test_private_move_resumes_and_complete_receipt_rechecks_the_retained_files(self):
+        plan = archive.make_plan(self.root, self.staged_draft())
+        original = Path.rename
+
+        def interrupt(path, dest):
+            if path == self.root / 'outputs/demo':
+                raise OSError('interrupted move')
+            return original(path, dest)
+
+        with patch.object(Path, 'rename', interrupt):
+            with self.assertRaisesRegex(OSError, 'interrupted move'):
+                archive.run_plan(self.root, plan)
+        self.assertTrue((self.root / 'work/stage/story.txt').is_file())
+        self.assertEqual(archive.run_plan(self.root, plan)['status'], 'complete')
+        self.put('private/archives/2026-11-05/demo/outputs/demo/final.mp4', b'altered')
+        fresh = self.put('work/demo/next.txt', b'new work')
+        with self.assertRaisesRegex(ValueError, 'Private archive'):
+            archive.run_plan(self.root, plan)
+        self.assertEqual(fresh.read_bytes(), b'new work')
+
+    def test_private_link_cannot_depend_on_a_source_due_for_deletion(self):
+        (self.root / 'work/demo/copy').symlink_to('../../outputs/demo/copy.txt')
+        draft = self.draft('--source', 'outputs/demo')
+        draft['files'] = self.spec['files']
+        with self.assertRaisesRegex(ValueError, 'leave the private archive'):
+            archive.make_plan(self.root, draft)
+
+    def test_corruption_before_checksum_creation_preserves_work_and_outputs(self):
+        plan = self.plan()
+        original = archive.build_package
+
+        def corrupt(*args):
+            original(*args)
+            (self.destination() / 'video/final.mp4').write_bytes(b'wrong bytes')
+
+        with patch.object(archive, 'build_package', side_effect=corrupt):
+            with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                archive.run_plan(self.root, plan)
+        self.assertTrue((self.root / 'work/demo/qa/check.json').is_file())
+        self.assertEqual((self.root / 'outputs/demo/final.mp4').read_bytes(), b'finished video')
+
+    def test_default_init_unlinks_only_existing_alias_and_retry_keeps_new_entry(self):
+        alias = self.root / 'work/demo'
+        target = self.root / 'private/original'
+        alias.rename(target)
+        alias.symlink_to(target, target_is_directory=True)
+        draft = self.draft()
+        self.assertEqual(draft['sources'], ['outputs/demo'])
+        draft['files'] = self.spec['files']
+        plan = archive.make_plan(self.root, draft)
+        archive.run_plan(self.root, plan)
+        self.assertFalse(os.path.lexists(alias))
+        self.assertFalse(os.path.lexists(self.root / 'outputs/demo'))
+        self.assertEqual((target / 'qa/check.json').read_bytes(), b'process report')
+        alias.mkdir()
+        self.assertEqual(archive.run_plan(self.root, plan)['status'], 'already_complete')
+        self.assertTrue(alias.is_dir())
+
+    def test_dangling_project_link_is_planned_and_removed(self):
+        alias = self.root / 'work/demo'
+        alias.rename(self.root / 'work/other')
+        alias.symlink_to('../private/missing')
+        draft = self.draft()
+        self.assertEqual(draft['sources'], ['outputs/demo'])
+        draft['files'] = self.spec['files']
+        archive.run_plan(self.root, archive.make_plan(self.root, draft))
+        self.assertFalse(os.path.lexists(alias))
+
+    def test_staged_plan_rejects_new_directory_or_retargeted_link(self):
+        work, outputs = self.root / 'work/demo', self.root / 'outputs/demo'
+        work.rename(self.root / 'work/other')
+        outputs.rename(self.root / 'outputs/other')
+        work.symlink_to('other')
+        plan = archive.make_plan(self.root, self.staged_draft())
+        outputs.mkdir()
+        with self.assertRaises(ValueError):
+            archive.run_plan(self.root, plan)
+        self.assertTrue(work.is_symlink())
+        outputs.rmdir()
+        work.unlink()
+        work.symlink_to('../private/models')
+        with self.assertRaises(ValueError):
+            archive.run_plan(self.root, plan)
+        self.assertEqual((work / 'existing.bin').read_bytes(), b'private model')
+        self.assertTrue((self.root / 'work/stage/story.txt').is_file())
+
+    def test_frozen_v4_plan_never_expands_cleanup_to_an_unselected_directory(self):
+        self.spec.update(sources=['outputs/demo'], discard=[])
+        plan = archive.make_plan(self.root, self.spec, plan_schema=4)
+        self.assertEqual(archive.run_plan(self.root, plan)['status'], 'complete')
+        self.assertTrue((self.root / 'work/demo/qa/check.json').is_file())
+        self.assertFalse(os.path.lexists(self.root / 'outputs/demo'))
 
     def test_full_lifecycle_deduplicates_rebuilds_zip_and_protects_other_projects(self):
         self.put('outputs/demo/old.mp4',b'finished video')
@@ -111,6 +252,39 @@ class ArchiveTests(unittest.TestCase):
             for name in names:
                 self.assertIn(name, verified)
                 self.assertEqual(bundle.read(name), (self.destination() / name).read_bytes())
+
+    def test_verified_html_omits_only_the_standalone_export(self):
+        self.put('outputs/demo/index.html', b'<video src="clip.mp4"></video>')
+        self.put('outputs/demo/clip.mp4', b'one shot')
+        source = 'outputs/demo/final.mp4'
+        movie_hash = archive.file_info(self.root / source)['sha256']
+        self.spec['packages'] = []
+        self.spec['files'] = self.spec['files'][1:] + [
+            {'source': 'outputs/demo/' + name, 'kind': 'preview', 'to': 'v1/' + name}
+            for name in ['index.html', 'clip.mp4']]
+        choice = {'source': source, 'entry': 'v1/index.html', 'verification': '开头、跳播、片尾及音画字幕通过。'}
+        self.spec['html_replaces'] = [choice]
+        for override in [{'source': 'outputs/demo/clip.mp4'}, {'entry': 'v2/index.html'}, {'verification': ' '}]:
+            spec = deepcopy(self.spec)
+            spec['html_replaces'] = [{**choice, **override}]
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                archive.make_plan(self.root, spec)
+        self.spec['approval'] = {'source': source, 'sha256': movie_hash, 'quote': '确认此版'}
+        with self.assertRaisesRegex(ValueError, 'approved video'):
+            self.plan()
+        del self.spec['approval']
+        page = self.root / 'outputs/demo/index.html'
+        for tag in ('<video src="final.mp4#t=3"></video>', f'<a href="{(self.root / source).as_uri()}">下载</a>'):
+            page.write_text(tag)
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, 'unselected MP4'):
+                self.plan()
+        page.write_text('<video src="clip.mp4"></video>')
+        plan = self.plan()
+        self.assertEqual(plan['omitted_mp4'], {source: movie_hash})
+        archive.run_plan(self.root, plan)
+        self.assertEqual(set(archive.verify_folder(self.destination())),
+                         {'README.md', 'copy.txt', 'v1/index.html', 'v1/clip.mp4'})
+        self.assertIn(movie_hash, (self.destination() / 'README.md').read_text())
 
     def test_preview_needs_its_own_entry_point_in_destination_tree(self):
         self.put('outputs/demo/index.html', b'<video src="media/clip.mp4"></video>')

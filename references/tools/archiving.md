@@ -35,7 +35,27 @@ python scripts/production.py archive schema
 ]
 ```
 
-遇到软链接时，先核对真实文件、版本和哈希。将已核实的普通文件单独暂存到独立的 `work/<项目名>` 目录，通过 `init --source` 明确选择暂存目录。工具拒绝盘点含软链接的目录。暂存目录的清理范围不含原目录和外部链接目标。原录屏可能含原声或未经遮挡的画面，即使播放时静音或打码，也只在本地私有档案保留，勿放入分享包。
+当交付首页直接引用整片时，先检查是否另有同版独立播放器。制作归档专用首页，将章节、资料和索引改为相对链接。在不含整片的副本中断网实测，确认同版能播到底后，在清单的 `html_replaces` 列出省去的独立整片、实际归档入口和核验记录。例如以下数组。
+
+```json
+[
+  {"source":"outputs/demo/v2/final.mp4","entry":"预览/v2/index.html","verification":"同版断网试播通过，检查了开头、章节跳播、片尾、声音与字幕。"}
+]
+```
+
+`source` 必须是已盘点的独立 MP4。保留上例的播放器和分段视频，省去的整片不再列入 `files` 或 `discard`。计划检查入口、HTML 中直接引用的本地 MP4、已选依赖和确认凭据，把整片哈希和核验依据写入归档说明。脚本动态加载的资源仍需实际试播核实。无法独立播放时保留播放器依赖。
+
+## 暂存与原工程
+
+交付源内部有软链接，或需要保留原工程时，先把核过版本与哈希的成品、依赖、提示词和调用记录作为普通文件放进独立暂存目录。例如使用 `work/demo-stage`，项目名仍用 `demo`。
+
+```sh
+python scripts/production.py archive init demo --source work/demo-stage --output .cache/archive/demo.json
+```
+
+`init` 将未选作交付源的同名实目录列入 `private_sources`。核对计划中的 `private_moves`，执行时原目录会在同一文件系统内移到 `private/archives/<日期>/<项目>/`，保留原来的相对层级。私有树内的链接须为同批转存目录之间或内部的有效相对链接。先处理跨目录依赖。原始录屏和其他私有材料只留本机，不进交付包。
+
+根目录下的 `work/<项目>` 或 `outputs/<项目>` 本身是软链接时，工具只登记链接本身，不从目标取材。归档需要目标中的内容时，先独立核实并暂存。清理不修改链接目标。
 
 ## 核对后执行
 
@@ -43,10 +63,10 @@ python scripts/production.py archive schema
 python scripts/production.py archive plan .cache/archive/demo.json --output .cache/archive/demo.plan.json
 ```
 
-先看计划中的目标、保留项、重复项、资源去向和丢弃范围。仅要求审阅计划时停在这里。清单有变就重新生成计划。确认范围与委托一致后执行下列命令，`run` 会在复制、按清单处理指定包并校验后清理已盘点的源文件。
+先看计划中的目标、保留项、重复项、资源去向和丢弃范围。核对 `omitted_mp4`、`cleanup`、`private_moves` 和 `unlink`。仅要求审阅计划时停在这里。清单有变就重新生成计划。确认范围与委托一致后执行下列命令。
 
 ```sh
 python scripts/production.py archive run .cache/archive/demo.plan.json
 ```
 
-结果位于 `archive/<日期>/<项目>/`。用 `python scripts/production.py archive verify <归档目录>` 只读复核。复制中断且源文件未变时可用同一计划重试。发现文件变化、同名档案冲突或恢复凭据丢失时先核对，保留现有档案和未清理的源文件。
+结果位于 `archive/<日期>/<项目>/`。`run` 校验归档和资源，转存并核验私有原件，按清单清理源文件和项目入口。首次完成前检查两处项目名均已消失，不留软链接。用 `python scripts/production.py archive verify <归档目录>` 只读复核。复制或清理中断且剩余源文件未变时可用同一计划重试。已完成的计划重跑不会删除后来同名的新任务。发现文件变化、同名档案冲突或恢复凭据丢失时先核对，保留现有档案和未清理的源文件。
