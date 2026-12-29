@@ -9,6 +9,7 @@
 | 字段 | 规则 |
 |---|---|
 | `segments` | 按成片顺序列出保留区间，`in`、`out` 用源片秒数。用 `reason` 记录人工判断。 |
+| `audio_tracks` | 按音轨顺序从 0 编号。默认只取 `[0]`，多音轨未指定时会提示。指定 `[1]` 取第二轨，`[0, 1]` 合并两条独立音轨。已有完整混音时只选混音轨，避免把人声或系统声叠加两遍。 |
 | `edit_mode` | 默认 `source_preserving`，拒绝倒序、重叠和非 1 倍速。仅明确要求重排或变速时设为 `editorial`，在 `user_request` 记录原话。速度范围 0.85–1.25。 |
 | `continuous_ranges` | 标明必须从入口动作连续展示到结果的源区间。即使选用 `editorial`，也禁止漏段、插入、重复、倒序或变速。 |
 | `filler_cuts` | 可选。人工确认的冗余词切除区间，与保留区间不能重叠。 |
@@ -31,7 +32,7 @@
 python "$SKILL_DIR/scripts/prepare_recording.py" work/task/edit.json --output-dir work/task/edit-v1
 ```
 
-输出 `master.mov`（H.264＋PCM）、`narration.wav`、`edit-map.json`，重做使用新目录。源时间四舍五入到项目帧，音频按累计样本对齐。拼接后统一处理音量，目标 -16 LUFS。工具检查解码帧数与采样数，映射文件记录保留段与连续区间对应的成片时间。编码和保调变速存在量化误差，按实际 WAV 对齐，另查峰值和听感。
+输出 `master.mov`（H.264＋PCM）、`narration.wav`、`edit-map.json`，重做使用新目录。源时间四舍五入到项目帧。保留区间须有实际画面，超过源画面结尾时需调整 EDL，即使音频更长也会报错。各音轨按源时间戳对齐，晚于画面开始的声音保留开头的静音。拼接后统一处理音量，目标 -16 LUFS。工具检查解码帧数与采样数，映射文件记录所选音轨、保留段与连续区间对应的成片时间。编码和保调变速存在量化误差，按实际 WAV 对齐，另查峰值和听感。
 
 合成时静音播放 `master.mov`，声音用同次处理的 `narration.wav`，有补录时用核对过的最终混音。保留应有的系统声。脚本无法发现漏标的动作或判断语义口误，自编工程也不受此处 EDL 校验保护，需按[连续性检查](../routes/recorded.md#连续性检查)复核。
 
@@ -43,7 +44,7 @@ python "$SKILL_DIR/scripts/prepare_recording.py" work/task/edit.json --output-di
 python scripts/production.py publish-preview work/task/preview-stage --output-dir outputs/task/review
 ```
 
-按实际返回的版本路径交付。自编工程要保留原画幅、帧率、气泡和遮罩，可在确认后用[同一组件导出](production.md#浏览器前审)的 `render-preview.mjs`。下方 `render-recorded-edit` 将画面等比缩放、居中补边到 1920×1080，负责双语字幕和可选片尾。它没有气泡字段，气泡须先用[动态信息层](remotion.md)合成到正文母版。
+按实际返回的版本路径交付。自编工程要保留原画幅、帧率、气泡和遮罩，可在确认后用[同一组件导出](production.md#浏览器前审)的 `render-preview.mjs`。下方 `render-recorded-edit` 默认保留正文画幅，奇数宽高为兼容编码向上取偶。选用固定片尾模板时才等比缩放、居中补边到 1920×1080，竖屏需先确认适配效果。气泡须先用[动态信息层](remotion.md)合成到正文母版。
 
 ## 双语成片与有声片尾
 
@@ -52,9 +53,9 @@ python scripts/production.py publish-preview work/task/preview-stage --output-di
 | 字段 | 填写 |
 | --- | --- |
 | `schema_version`、`fps`、`duration` | 版本 1，项目帧率为 12–60 的整数，总时长精确到帧 |
-| `captions` | 每条填写 `start`、`end`、`text`、`en`，时间有序且不重叠。中文一行最多 44 字符，英文一行，长句按意群拆分 |
-| `keywords`、`keywordsEn` | 可选双语关键词，字幕可以逐条覆盖 |
-| `playback` | 按时间顺序列出不重叠的 `start`、`end`，布尔值 `embedded_captions` 为真时该区间不能叠加字幕。有引入时填写早于播放的 `intro:{start,end}` 并配双语字幕。无系统播放时填 `[]` |
+| `captions` | 每条填写 `start`、`end`、`text`、`en`，时间有序且不重叠。中文一行最多 44 字符，英文一行，长句按意群拆分。跨片尾转场的正文字幕会持续显示到原定结束时间 |
+| `keywords`、`keywordsEn` | 正文可选双语关键词。片尾默认高亮模板中的留言、关注、点赞及对应英文。每条字幕可分别覆盖中英文关键词，显式填 `[]` 关闭该语言的高亮 |
+| `playback` | 按时间顺序列出不重叠的 `start`、`end`，布尔值 `embedded_captions` 为真时该区间不能叠加字幕。默认检查播放区间有声，原本无声的演示明确标 `"audible": false`。有引入时填写早于播放的 `intro:{start,end}` 并配双语字幕，引入仍需有声。无系统播放时填 `[]` |
 | `outro.template` | `community-outro-v1`，文案和动作取自 [outro.json](../../assets/production/outro.json) |
 | `outro.closing` | 收束句 `start`、`end`，可用 `text` 核对指定台词 |
 | `outro.transition` | 帧边界上的 `start`、`end`、真实 GL 效果 `name` 和可选 `params`，积木片尾可用 `gl:GridFlip` |
@@ -72,4 +73,4 @@ python scripts/production.py check-recorded-edit work/task/timeline.json \
   --video outputs/task/video.mp4 --srt outputs/task/captions.srt
 ```
 
-需要本地字体时用 `--font-name` 和 `--font-file`。导出时使用新的 MP4 和 SRT 路径。入口独立解码录屏和 Remotion 片尾再拼接，防止音轨长度掩盖正文视频中断。校验范围包括实际 MP4 的帧数、时间戳、音轨、有声区间及配套字幕。完整交付时在[清单](delivery-check.md)的 `recorded_edit` 字段登记计划路径。
+需要本地字体时用 `--font-name` 和 `--font-file`。导出时使用新的 MP4 和 SRT 路径。入口独立解码录屏和 Remotion 片尾再拼接，防止音轨长度掩盖正文视频中断。校验范围包括实际 MP4 的帧数、时间戳、音轨、有声区间及配套字幕。`check-recorded-edit` 通过时退出码为 0，成片验收失败为 1，参数或输入错误为 2。完整交付时在[清单](delivery-check.md)的 `recorded_edit` 字段登记计划路径。

@@ -135,7 +135,7 @@ python3.12 -m venv .venv-cloud-tts
 PYTHON=.venv-cloud-tts/bin/python scripts/run_cpu_voice.sh --segments --config PROJECT/private/voice/voice-preferences.json --text PROJECT/narration.txt --output-dir PROJECT/work/voice-segments
 ```
 
-CPU 长稿优先分段入口：空行分隔完整语义段落，每段最多 120 字符；模型加载一次，缓存段落，限制生成 token。进程中断后确认旧进程退出并检查锁，再用相同输入加 `--resume`。输入改变会拒绝复用，不能两个写进程共用输出目录。
+CPU 长稿用空行分隔完整语义段落，每段最多 120 字符。进程中断后确认旧进程退出并检查锁，再用相同输入加 `--resume`。脚本先核对已有段落的编号、输入指纹和 WAV，确认有段落需要生成时才加载一次模型，并限制生成 token。删减稿件后，目录里多出的编号 WAV 或 JSON 会阻止续跑。保留旧文件，改用新目录。两个写进程不能共用输出目录。
 
 段落缓存生成后逐段核对、实际听审，再按实测采样长度拼接，不加静音填画面。资源有限时不要并发运行 ASR 和 TTS。启动设置不等于完整网络审计或长期无人值守可用性证明。
 

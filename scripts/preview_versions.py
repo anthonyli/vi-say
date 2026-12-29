@@ -181,10 +181,13 @@ def share_city_version(version, output):
         raise FileExistsError(output)
     files = {}
     edition = version / 'city-edition.json'
+    manifest = version / 'delivery.json'
+    if edition.is_symlink() or manifest.is_symlink():
+        raise ValueError('分享清单须保存在所选版本内，不能使用软链接')
     if edition.is_file():
         files.update(json.loads(edition.read_text())['hashes'])
     else:
-        artifacts = json.loads((version / 'delivery.json').read_text())['artifacts']
+        artifacts = json.loads(manifest.read_text())['artifacts']
         for role, item in artifacts.items():
             if role in ('preview', 'player', 'timeline') or role.startswith('preview_media/'):
                 files[item['path']] = item['sha256']
@@ -192,7 +195,6 @@ def share_city_version(version, output):
             raise ValueError('此版分享清单缺少媒体文件列表')
     if 'index.html' not in files:
         raise ValueError('此版分享清单缺少 index.html')
-    manifest=version/'delivery.json'
     if edition.is_file() and manifest.is_file() and json.loads(manifest.read_text()).get('city_roam'):
         from check_delivery import check
         if not check(manifest)['complete']:
@@ -205,20 +207,27 @@ def share_city_version(version, output):
     for entry in entries:
         if entry.name.startswith('.') or entry.name in ('media', 'delivery.json') or entry.suffix.lower()=='.zip':
             continue
+        if entry.is_symlink() and not entry.resolve(strict=True).is_relative_to(version):
+            raise ValueError(f'配套文件不在所选版本内：{entry.name}')
         for file in ([entry] if entry.is_file() else entry.rglob('*')):
             if file.is_file() and not any(part.startswith('.') for part in file.relative_to(version).parts):
                 files.setdefault(file.relative_to(version).as_posix(), None)
     output.parent.mkdir(parents=True, exist_ok=True)
+    shared = version.parent / '共享资源'
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         archive = Path(temp)/'preview.zip'
         with zipfile.ZipFile(archive, 'x', zipfile.ZIP_DEFLATED, compresslevel=1) as bundle:
             for name, expected in sorted(files.items()):
                 relative = Path(name)
-                if relative.is_absolute() or '..' in relative.parts:
+                if not relative.parts or relative.is_absolute() or '..' in relative.parts:
                     raise ValueError(f'版本清单路径越界：{name}')
-                source = version / relative
-                if not source.resolve(strict=True).is_relative_to(version.parent):
-                    raise ValueError(f'文件不在本期前审内：{name}')
+                source = (version / relative).resolve(strict=True)
+                media = relative.parts[0] == 'media'
+                if media and not expected:
+                    raise ValueError(f'媒体文件缺少本版哈希：{name}')
+                if not source.is_relative_to(version) and not (
+                        media and not shared.is_symlink() and source.is_relative_to(shared)):
+                    raise ValueError(f'文件不在所选版本或共享媒体内：{name}')
                 digest = hashlib.sha256()
                 with source.open('rb') as src, bundle.open(name, 'w', force_zip64=True) as dst:
                     for block in iter(lambda: src.read(1024 * 1024), b''):

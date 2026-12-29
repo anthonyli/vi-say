@@ -8,13 +8,13 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 import tempfile
 import wave
 
-import imageio_ffmpeg
-
-from audio_timing import ffmpeg
+from audio_timing import count_frames_and_secs, ffmpeg, parse_video_progress
 
 SAMPLE_RATE = 48000
 
@@ -75,6 +75,49 @@ def validate_continuous_ranges(windows, segments, fps):
 
 def run(args):
     subprocess.run([ffmpeg(), '-hide_banner', '-loglevel', 'error', '-nostdin', *args], check=True)
+
+
+def check_source(source, fps, segments, doc):
+    # Measure only the video on the EDL frame clock, before any tpad or retiming.
+    # The container's duration can include an audio tail beyond the last picture.
+    result = subprocess.run([ffmpeg(), '-hide_banner', '-nostdin', '-nostats', '-xerror',
+                             '-i', str(source), '-map', '0:v:0', '-vf', f'fps={fps}',
+                             '-fps_mode', 'passthrough', '-progress', 'pipe:1', '-f', 'null', '-'],
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError('Cannot decode source video: ' + result.stderr[-2000:])
+    frames, end = parse_video_progress(result.stdout)
+    last = round(end * fps)
+    first = last - frames
+    for segment in segments:
+        if round(segment['source_in'] * fps) < first or round(segment['source_out'] * fps) > last:
+            raise ValueError(f'A kept segment is outside the source video ({first / fps:g}–{end:g} s)')
+    count = len(re.findall(r'^  Stream #0:\d+[^:\n]*: Audio:', result.stderr, re.MULTILINE))
+    if not count:
+        raise ValueError('Source must have an audio track')
+    tracks = doc.get('audio_tracks', [0])
+    if (not isinstance(tracks, list) or not tracks
+            or any(type(index) is not int or not 0 <= index < count for index in tracks)
+            or len(set(tracks)) != len(tracks)):
+        raise ValueError(f'audio_tracks must be distinct audio indices from 0 to {count - 1}')
+    if count > 1 and 'audio_tracks' not in doc:
+        print(f'Warning: {count} audio tracks detected. Only track 0 will be used. '
+              'Set audio_tracks in the EDL to select or mix tracks.', file=sys.stderr)
+    return tracks
+
+
+def decode_audio(source, tracks, raw):
+    # Reconstruct each track on the same source clock *before* mixing. WAV has
+    # no timestamps, so a late start must become real samples of silence.
+    filters = [f'[0:a:{i}]aresample={SAMPLE_RATE}:async=1:first_pts=0,'
+               f'aformat=channel_layouts=stereo[a{i}]' for i in tracks]
+    label = f'[a{tracks[0]}]'
+    if len(tracks) > 1:
+        inputs = ''.join(f'[a{i}]' for i in tracks)
+        filters.append(f'{inputs}amix=inputs={len(tracks)}:duration=longest:dropout_transition=0[mix]')
+        label = '[mix]'
+    run(['-xerror', '-i', str(source), '-filter_complex', ';'.join(filters),
+         '-map', label, '-c:a', 'pcm_s16le', str(raw)])
 
 
 def clip_audio(source, master, segment, root):
@@ -141,15 +184,16 @@ def main():
                for s in resolved):
             raise ValueError(f"Kept footage overlaps reviewed filler cut: {cut.get('text', [start, end])}")
     output = Path(args.output_dir).resolve()
-    output.mkdir(parents=True, exist_ok=True)
     targets = [output / x for x in ('master.mov', 'narration.wav', 'edit-map.json')]
     if any(p.exists() or p.is_symlink() for p in targets):
         raise ValueError('Use a new output directory; existing outputs are preserved')
+    tracks = check_source(source, fps, resolved, doc)
+    output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         root = Path(temporary)
         # Decode the audio once to validate source duration and require a real audio track.
         raw = root / 'source.wav'
-        run(['-i', str(source), '-map', '0:a:0', '-vn', '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', str(raw)])
+        decode_audio(source, tracks, raw)
         with wave.open(str(raw)) as audio:
             source_duration = audio.getnframes() / audio.getframerate()
         if any(s['source_out'] > source_duration + .5 / fps for s in resolved):
@@ -160,7 +204,7 @@ def main():
             clip = root / f'clip-{index:04d}.mov'
             filters = (f'trim=duration={end-start},setpts=(PTS-STARTPTS)/{speed},fps={fps},'
                        f'tpad=stop_mode=clone:stop={max(2, round(fps * .08))},'
-                       f'trim=end_frame={frames},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1')
+                       f'trim=end_frame={frames},scale=ceil(iw/2)*2:ceil(ih/2)*2')
             run(['-ss', str(start), '-i', str(source), '-map', '0:v:0', '-an', '-vf', filters,
                  '-c:v', 'libx264', '-crf', '17', '-preset', 'fast', '-pix_fmt', 'yuv420p',
                  '-video_track_timescale', str(fps * 1000), str(clip)])
@@ -180,14 +224,14 @@ def main():
         master = root / 'master.mov'
         run(['-f', 'concat', '-safe', '1', '-i', str(listing), '-i', str(narration),
              '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', str(master)])
-        frames, _ = imageio_ffmpeg.count_frames_and_secs(str(master))
+        frames, _ = count_frames_and_secs(master)
         with wave.open(str(narration)) as audio:
             actual_duration = audio.getnframes() / audio.getframerate()
         if frames != cursor or round(actual_duration * SAMPLE_RATE) != samples:
             raise ValueError(f'Unexpected duration drift: decoded {frames} of {cursor} expected frames')
         mapping = root / 'edit-map.json'
         result = {'source': str(source), 'fps': fps, 'edit_mode': edit_mode, 'segments': resolved,
-                  'continuous_ranges': continuous,
+                  'continuous_ranges': continuous, 'audio_tracks': tracks,
                   'expected_video_duration': cursor / fps, 'audio_duration': actual_duration,
                   'timing_note': 'Frame-rounded source intervals. Align captions to the final WAV.'}
         mapping.write_text(json.dumps(result, ensure_ascii=False, indent=2))

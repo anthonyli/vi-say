@@ -25,8 +25,8 @@ def normalized(text):
 
 def asr_words(document):
     """Yield (text, start_seconds, end_seconds) from supported ASR layouts."""
-    if 'transcriptions' in document:
-        for transcription in document['transcriptions']:
+    if isinstance(document, dict) and ('transcriptions' in document or 'transcripts' in document):
+        for transcription in document.get('transcriptions', [document]):
             for transcript in transcription['transcripts']:
                 for sentence in transcript['sentences']:
                     for word in sentence['words']:
@@ -36,7 +36,8 @@ def asr_words(document):
     words = ([w for s in segments for w in s.get('words') or []] if segments is not None
              else document.get('words') if isinstance(document, dict) else None)
     if not words:
-        raise ValueError('Alignment needs word timestamps: transcriptions[] (ms) or segments[].words[] / words[] (seconds)')
+        raise ValueError('Alignment needs word timestamps: transcripts[] or transcriptions[] (ms), '
+                         'segments[].words[] or words[] (seconds)')
     for word in words:
         yield word.get('word', word.get('text', '')), float(word['start']), float(word['end'])
 

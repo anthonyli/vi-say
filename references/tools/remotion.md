@@ -116,10 +116,16 @@ API 依据：[Remotion 渲染接口](https://www.remotion.dev/docs/renderer/rend
 
 先按完整录屏的实际界面切换编排口播；演示缺少讲解时适当补充 TTS，使用当前视频中已授权的音色，保持源视频连续播放。文案解释实际目标、动作或结果，不为填满每秒强行加话，也不为等旁白冻结画面。配音与完整录屏长度不符时调整讲解安排；封面在录屏之前、结尾可留合理停留，不能删掉原片帧来凑时长。
 
-时间轴另含 `audioFile`（相对时间轴的 PCM16 WAV 路径）和 duration。执行 `python scripts/check_recorded_story.py <timeline.json>`，检查封面、关键词实际命中、双语字幕、原片覆盖时长和音轨中间超过1.2秒的低能量区间。该阈值用于暴露待处理断声，不代表听感验收。交付清单增加 `recorded_story` 指向该时间轴，`check-delivery` 会重新运行检查；实际转场、字幕高亮、画幅和末帧仍须从输出视频核对。用户明确选择其他风格或无声演示时使用对应路线，不强套此组件。
+时间轴另含 `audioFile`（相对时间轴的 PCM16 WAV 路径）和 duration。执行 `python scripts/check_recorded_story.py <timeline.json>`，检查封面、关键词实际命中、双语字幕、原片覆盖时长和断声。检查器按 `FFMPEG_BIN`、系统 `ffmpeg`、Python 包 `imageio-ffmpeg` 的顺序寻找解码器，实际解码第一条视频流核对帧数与时长。
+
+代码构图的片头要提供 `cover.bricks` 数组，使用 `cover.image` 的图片片头可省略。两种片头都要提供正文 `steps` 数组。每条字幕的 `text` 和 `en` 都要填非空字符串，前审会指出有问题的条目和字段。
+
+交付清单增加 `recorded_story` 指向该时间轴，`check-delivery` 会重新运行检查。实际转场、字幕高亮、画幅和末帧仍须从输出视频核对。用户明确选择其他风格或无声演示时使用对应路线，不强套此组件。
 
 ### 固定渲染入口
 
 完整录屏工程使用 `node assets/remotion/render-recorded.mjs TIMELINE.json OUTPUT.mp4`，不逐期复制render.mjs。需要已有Python环境（默认仓库.venv，也可设VI_SAY_PYTHON）；素材位于时间轴同级public/。入口先检查实际源帧数、旁白、双语字幕与高亮配置，检查失败不启动浏览器；同时核对检查用WAV与实际播放音频逐字节一致。`--validate-only`仅校验；`--still=FRAME`导出PNG以检查布局。渲染复用共享运行环境并清理临时bundle，不覆盖产物。组件显式限制1920×1200/30fps，不再默默用错误帧率计算时间；字幕外观参数不能覆盖keywords或关闭双语。
 
-断声检查覆盖首尾和中间，默认超过 1.2 秒报错。只有用户明确要求保留静默时才声明 `silentWindows:[{start,end,user_request,kind:"demo",reason:"实际演示内容"}]`，时间为最终成片时间；`user_request` 记录实际静默要求，`kind/reason` 不能单独豁免缺少讲解。检查器要求窗口有界、按时间排列且不重叠，并完全落在封面后的连续源视频区间；渲染入口同时检查实际源帧数与时长。未被窗口完整覆盖的长静音仍报错。其他用途的静默沿用 `{start,end,user_request}`，不得编造要求。音轨比成片短会单独报错，不能通过静音窗口豁免；需在完整混音里保留实际静音采样。记录与帧数不能证明动作语义完整，连续播放与听审仍须完成。
+断声检查覆盖首尾和中间，默认超过 1.2 秒报错。只有用户明确要求保留静默时才声明 `silentWindows:[{start,end,user_request,kind:"demo",reason:"实际演示内容"}]`，时间为最终成片时间。`user_request` 记录实际静默要求，`kind/reason` 不能单独豁免缺少讲解。其他用途的静默沿用 `{start,end,user_request}`，不得编造要求。
+
+窗口要有界、按时间排列且不重叠，演示窗口还要完全落在封面后的连续源视频区间。可按动作分别登记首尾相接的窗口，它们可共同覆盖同一段静音，中间留有缺口仍会报错。音轨比成片短会单独报错，需在完整混音里保留实际静音采样。记录与帧数不能证明动作语义完整，连续播放与听审仍须完成。

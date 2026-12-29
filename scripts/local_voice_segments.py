@@ -29,6 +29,30 @@ def fingerprint(plan, text):
     return h.hexdigest()
 
 
+def pending_segments(dest, plan, parts, resume):
+    """Validate the entire cache before writing any new segments."""
+    expected = {f'{i:02}' for i in range(1, len(parts) + 1)}
+    for path in dest.iterdir():
+        if (path.suffix.lower() in {'.wav', '.json'} and path.stem.isdecimal()
+                and path.stem not in expected):
+            raise ValueError(f'Unexpected segment {path.name} for {len(parts)} paragraphs; '
+                             'preserve the previous draft and choose a new directory')
+    pending = []
+    for i, text in enumerate(parts, 1):
+        output, meta = dest / f'{i:02}.wav', dest / f'{i:02}.json'
+        sig = fingerprint(plan, text)
+        if not (output.exists() or meta.exists()):
+            pending.append((i, text, output, meta, sig))
+            continue
+        if not resume or not output.is_file() or not meta.is_file():
+            raise FileExistsError('Existing/incomplete segment; preserve it and choose a new directory')
+        if json.loads(meta.read_text()).get('fingerprint') != sig:
+            raise ValueError('Resume input changed; choose a new directory')
+        wav_info(output)
+        print(f'SKIP segment {i}', flush=True)
+    return pending
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--config', required=True); ap.add_argument('--text', required=True)
@@ -44,20 +68,14 @@ def main():
     fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(fd)
     try:
+        pending = pending_segments(dest, plan, parts, args.resume)
+        if not pending:
+            return
         os.environ['HF_HUB_OFFLINE'] = '1'; os.environ['TRANSFORMERS_OFFLINE'] = '1'
         load, _ = load_cpu_backend(); model = load(str(plan.model))
         import soundfile as sf
         prompt = model.create_voice_clone_prompt(ref_audio=str(plan.reference_audio), ref_text=plan.reference_text)
-        for i, text in enumerate(parts, 1):
-            output, meta = dest / f'{i:02}.wav', dest / f'{i:02}.json'
-            sig = fingerprint(plan, text)
-            if output.exists() or meta.exists():
-                if not args.resume or not output.exists() or not meta.exists():
-                    raise FileExistsError('Existing/incomplete segment; preserve it and choose a new directory')
-                saved = json.loads(meta.read_text())
-                if saved.get('fingerprint') != sig:
-                    raise ValueError('Resume input changed; choose a new directory')
-                wav_info(output); print(f'SKIP segment {i}', flush=True); continue
+        for i, text, output, meta, sig in pending:
             cap = min(384, max(192, len(text) * 5))
             start = time.monotonic(); print(f'START segment {i}/{len(parts)} cap={cap}', flush=True)
             # Preserve official model sampling defaults. Greedy long-form generation

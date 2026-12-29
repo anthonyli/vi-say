@@ -347,21 +347,43 @@ def check_archive_prompts(root, spec, snapshot):
 
 class MovieLinks(HTMLParser):
     """Check static links as well as the recorded playback test for scripted players."""
-    def __init__(self, page, selected):
+    def __init__(self, page, selected, preview_roots):
         super().__init__()
         self.parent = PurePosixPath(page).parent
+        self.root = next((p for p in PurePosixPath(page).parents if p in preview_roots), PurePosixPath('.'))
+        self.has_base = False
+        self.movies = []
         self.selected = selected
 
     def handle_starttag(self, tag, attrs):
         for key, value in attrs:
+            if tag == 'base' and key == 'href':
+                if not self.has_base:
+                    self.has_base = True
+                    url = urlsplit((value or '').strip())
+                    path = unquote(url.path)
+                    # A trailing slash or dot segment denotes a directory.
+                    # Otherwise the last URL component replaces the page name.
+                    folder = path if path.split('/')[-1] in ('', '.', '..') else posixpath.dirname(path)
+                    base = PurePosixPath(posixpath.normpath(self.parent / folder))
+                    require(not url.scheme and not url.netloc and not path.startswith('/') and
+                            '\\' not in path and '..' not in base.parts and base.is_relative_to(self.root),
+                            f'Unsafe HTML base href: {value}')
+                    self.parent = base
+                continue
             if key not in ('href', 'src') or not value:
                 continue
-            url = urlsplit(value)
+            url = urlsplit(value.strip())
             path = unquote(url.path)
             if path.lower().endswith('.mp4') and url.scheme in ('', 'file'):
-                require(not url.scheme and not url.netloc and
-                        posixpath.normpath(self.parent / path) in self.selected,
-                        f'HTML still references an unselected MP4: {path}')
+                self.movies.append((url, path))
+
+    def close(self):
+        super().close()
+        for url, path in self.movies:
+            require(not url.scheme and not url.netloc and
+                    posixpath.normpath(self.parent / path) in self.selected,
+                    f'HTML still references an unselected MP4: {path}')
 
 
 def verified_replacements(root, spec, snapshot, files):
@@ -383,9 +405,10 @@ def verified_replacements(root, spec, snapshot, files):
         omitted[source] = snapshot[source]['sha256']
     if omitted:
         selected = {row['to'] for row in files}
+        roots = {PurePosixPath(entry).parent for entry in entries}
         for row in files:
             if row['to'].lower().endswith('.html'):
-                parser = MovieLinks(row['to'], selected)
+                parser = MovieLinks(row['to'], selected, roots)
                 with source_stream(root, row) as stream:
                     parser.feed(stream.read().decode('utf-8-sig'))
                 parser.close()
@@ -581,6 +604,26 @@ def verify_sources(root, plan, *, partial=False):
         require(all(expected.get(name) == value for name, value in actual.items()), 'Source files changed or new files appeared; cleanup stopped')
     else:
         require(actual == expected, 'Sources changed after planning; create a fresh plan')
+    return actual
+
+
+def cleanup_identity(path):
+    """Unlike a content hash, identify the particular file cleared by this run."""
+    info = path.lstat()
+    # Removing a child changes its parent's mtime. Removing a hard link also
+    # changes the inode's ctime for every other name of the same file.
+    modified = info.st_mtime_ns if stat.S_ISREG(info.st_mode) else None
+    return [info.st_dev, info.st_ino, getattr(info, 'st_birthtime_ns', None), modified]
+
+
+def check_cleanup_identity(path, name, receipt, receipt_path):
+    if 'source_ids' in receipt:
+        unchanged = receipt['source_ids'].get(name) == cleanup_identity(path)
+    else:
+        # Older verified receipts predate source IDs. Never delete a file
+        # created or changed after that receipt, even if its bytes match.
+        unchanged = path.is_dir() or path.lstat().st_ctime_ns < receipt_path.stat().st_mtime_ns
+    require(unchanged, f'Source replaced since verification; cleanup stopped: {name}')
 
 
 def check_project_entries(root, plan, *, resume=False):
@@ -753,13 +796,17 @@ def run_plan(root, plan):
             verify_sources(root, plan)
             if plan['schema'] >= 5:
                 check_project_entries(root, plan)
-            receipt.update(phase='verified', artifacts=expected)
+            receipt.update(phase='verified', artifacts=expected, source_ids={
+                name: cleanup_identity(local(root, name)) for name in plan['snapshot']
+            })
             save_json(receipt_path, receipt)
         # Never recursively delete a directory: only remove exact, hashed inventory entries.
         require(verify_folder(target) == receipt['artifacts'], 'Archive changed before cleanup')
         for row in plan['resources']:
             require(file_info(local(root, row['to'])) == {k: row[k] for k in ['size','sha256']}, 'Preserved resource changed before cleanup')
-        verify_sources(root, plan, partial=True)
+        remaining = verify_sources(root, plan, partial=True)
+        for name in remaining:
+            check_cleanup_identity(local(root, name), name, receipt, receipt_path)
         if plan['schema'] >= 5:
             check_project_entries(root, plan, resume=True)
             retain_originals(root, plan)
@@ -769,14 +816,17 @@ def run_plan(root, plan):
             path = local(root, name)
             if path.exists():
                 require(file_info(path) == {k: info[k] for k in ['size','sha256']}, 'Source changed during cleanup')
+                check_cleanup_identity(path, name, receipt, receipt_path)
                 path.unlink()
         dirs = [n for n,i in plan['snapshot'].items() if i['kind'] == 'directory']
         for name in sorted(dirs, key=lambda n: len(PurePosixPath(n).parts), reverse=True):
             path = local(root, name)
             if path.exists():
+                check_cleanup_identity(path, name, receipt, receipt_path)
                 path.rmdir()  # New/unplanned files keep their directory and abort cleanup.
         finish_cleanup(root, plan)
         receipt['phase'] = 'complete'
+        receipt.pop('source_ids', None)
         save_json(receipt_path, receipt)
         return {'status': 'complete', 'archive': str(target), 'files': len(plan['files']),
                 'deduplicated': len(plan['aliases']), 'resources': len(plan['resources'])}

@@ -11,11 +11,13 @@ import wave
 from pathlib import Path
 from urllib.parse import quote
 
+from audio_timing import ffmpeg
 from path_safety import same_path
 
 SELF_MEDIA = ('video', 'audio', 'script', 'captions', 'poster_16x9',
               'poster_4x3', 'poster_3x4', 'publishing_copy', 'delivery_note')
 PUBLISHING_COPY_FORMAT = 'titled-zh-text'
+RELEASE_VIDEO_ERROR = 'video: expected a final MP4 with a video stream'
 RATIOS = {'poster_16x9': 16/9, 'poster_4x3': 4/3, 'poster_3x4': 3/4}
 HANDOFF_LABELS = {
     'video': '成片', 'publishing_copy': '发布文案', 'poster_16x9': '16:9 海报',
@@ -24,7 +26,22 @@ HANDOFF_LABELS = {
 }
 
 
-def check(manifest, *, report_path=None):
+def is_release_video(path):
+    """Check the container and a video packet without decoding the entire release."""
+    if path.suffix.lower() != '.mp4':
+        return False
+    with path.open('rb') as stream:
+        header = stream.read(12)
+    # FFmpeg's MP4 demuxer also accepts QuickTime movies.
+    if header[4:8] != b'ftyp' or header[8:12] == b'qt  ':
+        return False
+    probe = subprocess.run([ffmpeg(), '-nostdin', '-v', 'error', '-abort_on', 'empty_output',
+                            '-f', 'mp4', '-i', str(path), '-map', '0:V:0', '-c', 'copy',
+                            '-frames:v', '1', '-f', 'null', '-'], capture_output=True)
+    return probe.returncode == 0
+
+
+def check(manifest, *, report_path=None, require_mp4=False):
     manifest = Path(manifest).resolve()
     doc = json.loads(manifest.read_text(encoding='utf-8'))
     if doc.get('schema_version') != 1:
@@ -87,6 +104,9 @@ def check(manifest, *, report_path=None):
         digest = h.hexdigest()
         if item.get('sha256') != digest:
             errors.append(f'{role}: SHA256 missing or changed')
+        if role == 'video' and (profile == 'self_media_narrated' or require_mp4):
+            if Path(item['path']).suffix.lower() != '.mp4' or not is_release_video(path):
+                errors.append(RELEASE_VIDEO_ERROR)
         if role == 'city_audit' and doc.get('city_roam'):
             from city_release import check_render
             if not check_render(items, path):
@@ -164,7 +184,6 @@ def check(manifest, *, report_path=None):
     if doc.get('recorded_story'):
         from check_recorded_story import check as check_story
         from revise_delivery import digest
-        import imageio_ffmpeg
         timeline_path = manifest.parent / doc['recorded_story']
         timeline = json.loads(timeline_path.read_text())
         protected_paths.update((timeline_path, timeline_path.parent / timeline['audioFile'],
@@ -179,7 +198,7 @@ def check(manifest, *, report_path=None):
         else:
             with tempfile.TemporaryDirectory(prefix='vi-say-audio-check-') as temporary:
                 wav = Path(temporary) / 'export.wav'
-                run = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-nostdin', '-v', 'error',
+                run = subprocess.run([ffmpeg(), '-nostdin', '-v', 'error',
                     '-i', str((manifest.parent / video['path']).resolve()), '-map', '0:a:0',
                     '-vn', '-c:a', 'pcm_s16le', str(wav)], capture_output=True, text=True)
                 if run.returncode:

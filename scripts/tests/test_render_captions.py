@@ -3,6 +3,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -101,7 +102,7 @@ class CaptionTests(unittest.TestCase):
         self.assertNotIn(str(self.root),filters)
 
     def test_original_skill_style_has_rounded_box_without_motion(self):
-        result=captions.ass_text(self.cues)
+        result=captions.ass_text(self.cues, font_name='PingFang SC')
         self.assertIn('Style: Default,PingFang SC,40,&H00F3FAFD',result)
         events=[line for line in result.splitlines() if line.startswith('Dialogue:')]
         self.assertEqual(len(events),2)
@@ -112,6 +113,14 @@ class CaptionTests(unittest.TestCase):
         self.assertIn(r'\pos(960,960)\b600\bord0\shad0',events[1])
         for animation in [r'\move',r'\fad',r'\t(']:
             self.assertNotIn(animation,result)
+
+    def test_chinese_font_fallback_only_when_system_pingfang_is_missing(self):
+        for installed, expected in (({'STHeiti Medium.ttc'}, 'Heiti SC'),
+                                    ({'STHeiti Medium.ttc', 'PingFang.ttc'}, 'PingFang SC'),
+                                    (set(), 'PingFang SC')):
+            with self.subTest(installed=installed), patch.object(Path, 'is_file', lambda p: p.name in installed):
+                self.assertIn(f'Style: Default,{expected},40,', captions.ass_text(self.cues))
+                self.assertIn('Style: Default,Custom,40,', captions.ass_text(self.cues, 'Custom'))
 
     def test_two_line_box_keeps_sixty_pixel_line_spacing_and_bottom_margin(self):
         cues=[{'start':0,'end':1,'text':'这是第一行\n这是第二行'}]
@@ -167,6 +176,65 @@ class CaptionTests(unittest.TestCase):
         self.assertFalse(result['burned_narration_subtitles'])
         self.assertEqual(self.video.read_bytes(),self.output.read_bytes())
         self.assertIn('00:00:00,500 --> 00:00:02,250',self.srt.read_text())
+
+    def test_sidecar_skips_ass_width_in_validation_and_export(self):
+        english = 'First review the deployment plan, then check every environment before rollout.'
+        cue = dict(start=.5, end=5, text='先看部署方案，然后再检查每个环境。', en=english)
+        source = self.root / 'cues.json'
+        source.write_text(json.dumps({'captions': [cue]}))
+        args = ['--video', str(self.video), '--captions', str(source),
+                '--output', str(self.output), '--srt', str(self.srt)]
+        with self.assertRaisesRegex(ValueError, 'safe width'):
+            captions.render(self.video, [cue], self.output, self.srt, mode='burn')
+        with self.assertRaises(SystemExit), patch('sys.stderr'):
+            captions.main([*args, '--mode', 'burn', '--validate-only'])
+        self.assertEqual(captions.main([*args, '--mode', 'sidecar', '--validate-only']), 0)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(captions.main([*args, '--mode', 'sidecar']), 0)
+        self.assertEqual(self.output.read_bytes(), self.video.read_bytes())
+        self.assertIn(english, self.srt.read_text())
+
+    def test_sidecar_validation_still_rejects_empty_display_lines(self):
+        source = self.root / 'cues.json'
+        source.write_text(json.dumps({'captions': [dict(start=0, end=1, text='！？')]}))
+        with self.assertRaises(SystemExit), patch('sys.stderr'):
+            captions.main(['--video', str(self.video), '--captions', str(source),
+                           '--output', str(self.output), '--srt', str(self.srt),
+                           '--mode', 'sidecar', '--validate-only'])
+
+    def test_srt_conflict_rolls_back_own_video_and_allows_retry(self):
+        link = os.link
+        def race(source, target):
+            if target == self.srt:
+                self.srt.write_bytes(b'other subtitles')
+            link(source, target)
+        with patch.object(captions.os, 'link', side_effect=race), self.assertRaises(FileExistsError):
+            captions.render(self.video, self.cues, self.output, self.srt, mode='sidecar')
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.srt.read_bytes(), b'other subtitles')
+        self.srt.unlink()
+        captions.render(self.video, self.cues, self.output, self.srt, mode='sidecar')
+        self.assertEqual(self.output.read_bytes(), self.video.read_bytes())
+        self.assertIn('这是字幕', self.srt.read_text())
+
+    def test_srt_conflict_preserves_replaced_or_edited_video(self):
+        link = os.link
+        def race(source, target):
+            if target == self.srt:
+                if replace:
+                    self.output.unlink()
+                self.output.write_bytes(b'replacement video')
+                self.srt.write_bytes(b'other subtitles')
+            link(source, target)
+        for replace in (True, False):
+            with self.subTest(replace=replace):
+                with patch.object(captions.os, 'link', side_effect=race), self.assertRaises(FileExistsError):
+                    captions.render(self.video, self.cues, self.output, self.srt, mode='sidecar')
+                self.assertEqual(self.output.read_bytes(), b'replacement video')
+                self.assertEqual(self.srt.read_bytes(), b'other subtitles')
+                self.assertEqual(self.video.read_bytes(), b'video fixture')
+                self.output.unlink()
+                self.srt.unlink()
 
     def test_encoding_failure_does_not_publish_outputs(self):
         with patch.object(captions.subprocess,'run',return_value=SimpleNamespace(returncode=1,stderr='failed')):

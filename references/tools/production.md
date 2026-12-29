@@ -107,6 +107,8 @@ python scripts/production.py render PROJECT/project.json --output-dir OUTPUT/fin
 
 `compile`、`render` 和 `preview-html` 在生成任何帧之前，都会运行 [preflight.py](../../scripts/preflight.py)，并把结果写入输出目录的 `preflight.json`。
 
+正式 WAV 开头静音超过 1 秒会报 `leading_silence`，口播中间静音达到 1.2 秒会报 `audio_gaps`。例如同样是 1.1 秒静音，开头会被拦截，中间允许保留。
+
 无声预览里的字幕只是草稿，所以无声预览只对关键词、片尾口播和主题给出警告；海报进视频始终会被拦截。带正式 WAV 的 HTML 前审和最终渲染，会拦截未获豁免的检查错误。确实需要例外时，在 `project.json` 写 `"preflight": {"allow": {"audio_gaps": "用户原话……"}}`，原因会记进 `preflight.json`。这一步只做机械检查，不代表画面审美或听感已经通过。
 
 字幕时间用 `align_captions.py --cues` 从最终 WAV 的 ASR 结果生成，输出文件路径直接填进 `project.json` 的 `captions`，同时供 `cue` 词定时；用法见 [字幕节点](../common/captions.md#取得可靠时间)。

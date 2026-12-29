@@ -6,14 +6,13 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 import wave
 
-import imageio_ffmpeg
-
-from audio_timing import ffmpeg
+from audio_timing import count_frames_and_secs, ffmpeg
 from check_recorded_edit import ASSETS, validate_plan, verify_video, verify_voice
 from render_captions import ass_text, srt_text
 
@@ -28,6 +27,21 @@ def run(args, cwd):
         raise ValueError(result.stderr.strip() or 'FFmpeg edit export failed')
 
 
+def subtitle_resolution(body):
+    # Use decoded dimensions (including phone rotation). Matching the ASS and
+    # picture aspect ratios keeps vector boxes and font sizes on the same scale.
+    info = subprocess.run([ffmpeg(), '-hide_banner', '-nostdin', '-i', str(body), '-map', '0:v:0',
+                           '-vf', 'showinfo=checksum=0', '-frames:v', '1', '-f', 'null', '-'],
+                          capture_output=True, text=True)
+    size = re.search(r'Parsed_showinfo_\d+.*?\bs:(\d+)x(\d+)', info.stderr)
+    if info.returncode or not size:
+        raise ValueError('Cannot determine body frame dimensions')
+    width, height = map(int, size.groups())
+    # Leave room for the full safe caption width even on portrait recordings.
+    canvas_width = max(1440, round(1080 * width / height))
+    return canvas_width, round(canvas_width * height / width)
+
+
 def prepare_outro(body, doc, cues, frames, root, font_file):
     fps = doc['fps']
     end = doc['outro']['transition']
@@ -36,12 +50,25 @@ def prepare_outro(body, doc, cues, frames, root, font_file):
     public.mkdir()
     run(['-i', str(body), '-vf', f'select=eq(n\\,{frames-1}),{FIT}',
          '-frames:v', '1', '-update', '1', 'public/last-frame.png'], root)
+    captions = []
+    for cue, original in zip(cues, doc['captions']):
+        if cue['end'] <= start:
+            continue
+        # Do not let subtraction noise push an exact frame boundary one frame late.
+        local = {**cue, 'start': max(0, round(cue['start'] - start, 9)),
+                 'end': round(cue['end'] - start, 9)}
+        if cue['start'] >= start:
+            # Allow the component's template defaults per language. An explicit
+            # empty array disables highlighting, including in the outro.
+            for key in ('keywords', 'keywordsEn'):
+                if key not in original:
+                    local.pop(key, None)
+        captions.append(local)
     props = {
         'fps': fps, 'duration': doc['duration'] - start, 'transitionSeconds': end['end'] - start,
         'transition': end['name'], 'transitionParams': end.get('params', {}),
         'actions': [{**item, 'at': item['at'] - start} for item in doc['outro']['actions']],
-        'captions': [{**cue, 'start': cue['start']-start, 'end': cue['end']-start}
-                     for cue in cues if cue['start'] >= start],
+        'captions': captions,
     }
     if font_file:
         props['font'] = font_file.name
@@ -51,7 +78,7 @@ def prepare_outro(body, doc, cues, frames, root, font_file):
                     str(root/'outro.json'), str(root/'outro.mp4')], check=True)
 
 
-def render(plan, body, audio, output, srt, font_name='PingFang SC', font_file=None):
+def render(plan, body, audio, output, srt, font_name=None, font_file=None):
     plan, body, audio = (Path(p).resolve() for p in (plan, body, audio))
     output, srt = (Path(p).absolute() for p in (output, srt))
     if output.suffix.lower() != '.mp4' or srt.suffix.lower() != '.srt':
@@ -69,7 +96,7 @@ def render(plan, body, audio, output, srt, font_name='PingFang SC', font_file=No
     frames = round(start * fps)
     if frames < 1 or abs(frames - start * fps) > .001:
         raise ValueError('The body must end on a video frame boundary')
-    if imageio_ffmpeg.count_frames_and_secs(str(body))[0] != frames:
+    if count_frames_and_secs(body)[0] != frames:
         raise ValueError(f'Body must contain {frames} frames before the outro transition')
     with wave.open(str(audio), 'rb') as wav:
         if abs(wav.getnframes() / wav.getframerate() - doc['duration']) > .005:
@@ -84,10 +111,12 @@ def render(plan, body, audio, output, srt, font_name='PingFang SC', font_file=No
         body_cues = [cue for cue in cues if cue['start'] < start]
         caption_filter = ''
         if body_cues:
-            (root/'captions.ass').write_text(ass_text(body_cues, font_name, 46, font_file))
+            play_res = (1920, 1080) if outro else subtitle_resolution(body)
+            (root/'captions.ass').write_text(ass_text(body_cues, font_name, 46, font_file, play_res=play_res))
             caption_filter = ',ass=filename=captions.ass:fontsdir=fonts'
         frame_clock = f'settb=1/{fps},setpts=N'
-        filters = f'[0:v]{frame_clock},{FIT}{caption_filter}'
+        canvas = FIT if outro else 'scale=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p'
+        filters = f'[0:v]{frame_clock},{canvas}{caption_filter}'
         inputs = ['-i', str(body)]
         if outro:
             prepare_outro(body, doc, cues, frames, root, font_file)
@@ -123,7 +152,7 @@ def main(argv=None):
     parser.add_argument('plan', type=Path)
     for name in ('body', 'audio', 'output', 'srt'):
         parser.add_argument('--'+name, required=True, type=Path)
-    parser.add_argument('--font-name', default='PingFang SC')
+    parser.add_argument('--font-name')
     parser.add_argument('--font-file', type=Path)
     args = parser.parse_args(argv)
     try:

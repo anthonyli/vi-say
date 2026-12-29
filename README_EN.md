@@ -182,7 +182,13 @@ assets/anatomy-video/       Time-driven SVG explainer rendering
 | Motion/spatial plans, visual changes, and delivery records | `audit_motion.py`, `scan_visual_holds.py`, `check_spatial_plan.py`, `check_visual_plan.py`, `check_acceptance.py` |
 | Audio revision records, energy changes, and noise-reduction evidence | `audio_acceptance_candidate.py`, `audio_revision_audit.py`, `check_audio_energy_regression.py`, `check_background_utility.py` |
 
-With the Python dependencies installed, run the regression tests:
+Run the [acceptance regressions](scripts/tests/acceptance_regressions.py) for recordings, audio, subtitles, city routes, preview sharing, delivery and archiving. Each check reports its result. For each fix, add a minimal reproduction and a passing control to the relevant test module. Include any new module in the suite.
+
+```sh
+python -m unittest -v -b scripts.tests.acceptance_regressions
+```
+
+The full Python suite also exercises integrations such as city film rendering.
 
 ```sh
 python -m unittest discover -s scripts/tests -p 'test_*.py'

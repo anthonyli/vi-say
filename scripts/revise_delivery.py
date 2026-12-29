@@ -20,14 +20,17 @@ def release_roles(doc):
 
 
 def create(baseline, output, roles, request, *, promote=False):
-    from check_delivery import check, SELF_MEDIA, PUBLISHING_COPY_FORMAT
+    from check_delivery import check, SELF_MEDIA, PUBLISHING_COPY_FORMAT, RELEASE_VIDEO_ERROR
     baseline, output = Path(baseline).resolve(), Path(output).resolve()
     if not request.strip() or (not roles and not promote):
         raise ValueError('Specify the actual request and changed roles')
     doc = json.loads(baseline.read_text())
-    result = check(baseline)
+    result = check(baseline, require_mp4=promote)
     allowed_errors = set()
     if promote:
+        # Legacy review manifests may already declare the release profile.
+        # Keep checking their proxy hash, then clear the unusable video below.
+        allowed_errors.add(RELEASE_VIDEO_ERROR)
         for role in release_roles(doc):
             if not doc['artifacts'].get(role, {}).get('path'):
                 allowed_errors.update((f'{role}: missing artifact', f'{role}: text requirement has no artifact'))
@@ -54,8 +57,7 @@ def create(baseline, output, roles, request, *, promote=False):
         new.pop('scope_reason', None)
         # A preview-stage deferral carries no release-stage exemption.
         new['omissions'] = {k: v for k, v in doc.get('omissions', {}).items() if k not in SELF_MEDIA}
-        video = new['artifacts'].get('video', {}).get('path')
-        if video and Path(video).suffix.lower() != '.mp4':
+        if RELEASE_VIDEO_ERROR in result['errors']:
             roles.add('video')
         for role in dict.fromkeys([*new['required'], *sorted(roles)]):
             if role not in new['omissions'] and (role in roles or role not in new['artifacts']):

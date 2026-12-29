@@ -31,6 +31,21 @@ class RouteLegsTest(unittest.TestCase):
     def test_no_roads(self):
         self.assertEqual(route_legs([], [[0, 0], [5, 5]]), [None, None])
 
+    def test_stops_snap_to_long_road_segments_and_preserve_the_corner(self):
+        roads = [dict(cls='primary', path=[[0, 0], [180, 0], [180, 180]])]
+        path = route_legs(roads, [[90, 0], [180, 90]])[1]
+        self.assertEqual(path, [[90, 0], [180, 0], [180, 90]])
+        # Traverse a single edge in reverse, joining the road at each projection.
+        path = route_legs(roads, [[140, 10], [80, -5]])[1]
+        self.assertEqual(path, [[140, 10], [140, 0], [80, 0], [80, -5]])
+        repeated = [[90, 0], [90, 0]]
+        self.assertEqual(route_legs(roads, repeated)[1], repeated)
+        self.assertIsNone(route_legs(roads, [[90, -61], [180, 90]])[1])
+
+    def test_projection_does_not_connect_separate_roads_at_a_crossing(self):
+        roads = [dict(path=[[-200, 0], [200, 0]]), dict(path=[[0, -200], [0, 200]])]
+        self.assertIsNone(route_legs(roads, [[1, 0], [0, 1]])[1])
+
 
 if __name__ == '__main__':
     unittest.main()

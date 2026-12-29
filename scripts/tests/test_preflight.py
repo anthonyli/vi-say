@@ -67,6 +67,16 @@ class Preflight(unittest.TestCase):
         self.assertEqual(result['errors'], [])
         self.assertFalse(result['quality_assessed'])
 
+    def test_leading_silence_and_mid_sentence_gaps_have_separate_limits(self):
+        for start, silence, expected in (
+                (0, .99, set()), (0, 1, set()), (0, 1.01, {'leading_silence'}),
+                (0, 1.10, {'leading_silence'}), (0, 1.19, {'leading_silence'}),
+                (0, 1.20, {'leading_silence'}), (3, 1.10, set()), (3, 1.20, {'audio_gaps'})):
+            with self.subTest(start=start, silence=silence):
+                audio = write_wav(self.root / 'gap.wav', [
+                    (start, True), (silence, False), (10 - start - silence, True)])
+                self.assertEqual(self.checks(run({}, timeline(), audio)), expected)
+
     def test_cli_checks_uncovered_tail_through_the_wav_end(self):
         project = self.root / 'project.json'
         project.write_text('{}')

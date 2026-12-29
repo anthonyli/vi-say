@@ -76,6 +76,8 @@ python scripts/production.py city-review 本期/本期.json --output-dir 本期/
 
 新建漫游默认用 [立体地形与金色飞弧](../../assets/city-story/relief-flight.jsx)（`intro_style: "relief"`）。填好上一站和本城坐标。首次没有上一站时，画面从外侧引入飞弧，只标本城。可选 `flight.cue` 指定地图内的出发句，`flight.seriesTitle`、`flight.seal`（最多四字）、`flight.originEn` 分别指定栏目名、印文和出发地英文名。本城及站点英文名用 `current.nameEn` 和 `stops[].labelEn`。新完整片明确改用外部片头或星空时，在 `intro_override` 记下本期要求。旧漫游可显式指定 `intro_style: "starlight"` 沿用[星空地图](../../assets/city-story/starlight.jsx)。
 
+星空地图上不同坐标的站点共用简称 `shortLabel` 时，改用完整站名 `label` 分别标注。全名仍重名时，请给各站设置可区分的名称。重访同一坐标保留行程顺序，地图只画一个站点标记。
+
 在 `match_cut` 依次配置三件不同的本地 GLB、名称、机位与口播句 `shape_1`、`shape_2`、`shape_3`。留足全国地图至少三秒，三句依次在下一镜之前开始。按 1280 × 720 计算，飞弧两端是 (100,460) 和 (1180,460)，弧顶在 (640,232)。第一件实物从这个轮廓开始。另两个接点写在 `match_arcs`，每项为 `[半宽, 弧顶纵坐标, 两端纵坐标]`，水平中心都是 640。用模型和相机对齐实物轮廓，[轮廓检测](../../assets/city-story/flight-geometry.mjs)取加字前的首尾帧，检查结果见 `运镜.json` 的 `contour`。没有分句锚点的旧计划仍按原帧长倒推。
 
 [地图编排](../../scripts/city_production.py)从系列足迹旁的同名 `.geojson` 或本期 `regions` 按 `properties.adcode` 读取历站的市界。本期口播提到的地方和行政范围要与实际年代相符。平台发布状态单独记录。
@@ -299,6 +301,8 @@ python scripts/production.py city-compare "$reference" "$newer" --pairs "$work/�
 
 标准城市播放器运行 `city-review` 时自动分类。自编城市 HTML 使用 `python scripts/production.py publish-preview 已完成的预览目录 --city --output-dir 本期/前审`。给最新版补入口播稿或来源说明后，运行 `python scripts/production.py organize-city-preview 本期/前审` 刷新分类入口，沿用原版本号。已有编号版本若各自保存一份媒体，可运行 `python scripts/production.py share-preview-media 本期/前审`，工具逐文件核对大小和哈希后再换成共享链接。
 
+分享时，后补的口播稿、来源说明等文件须实际位于所选 `vN` 内，指向其他版本的链接会被拒绝。仅 `media/` 下列入本版清单且哈希匹配的素材可通过共享目录或版本视图引用本期的 `共享资源/`。
+
 出片和复核都指向用户选定的编号版本。以下命令以第二版为例。
 
 ```sh
@@ -332,3 +336,5 @@ python scripts/production.py city-verify 本期/前审/v2 本期/正式交付/v2
 平台专版的文字范围由本期 `forbidden_mentions` 补充。实景、模型贴图和海报中已经入画的人像和题字须看图核对。
 
 区县联读可用计划的 `district_atlas` 设置 Web Mercator 底图 `image`、经纬度范围 `bounds`（西南东北）、`credit`、结束的 `until` 句和有序 `entries`。每项用 `cue`、区划 `name` 和 `detail`，可配带地点说明及署名的实景图片。全域三维模型按完整区县范围采集高程，地形 `surface: "contour"` 可直接搭配已配准的银蓝等高线纹理。全景镜头启用时，路线计划 `municipal_overview: true` 将目标区县绘入全域图，`road_legs` 可引用已与站点对齐的实测公路线形（站点序号至模型坐标折线的映射）。
+
+自动连线时，站点接入最近的可通行路段，包括长路段中部。离路段超过 60 个模型坐标单位或两站路网不连通时，不生成道路路线。使用 `streetFlight` 前请核对站点和路网，必要时提供实测 `road_legs`。

@@ -19,6 +19,15 @@ def whisper(*words):
 
 
 class AlignCaptions(unittest.TestCase):
+    def test_paraformer_download_uses_same_millisecond_words_as_wrapped_result(self):
+        download = {'transcripts': [{'sentences': [{'words': [
+            {'text': '你好', 'begin_time': 100, 'end_time': 410},
+            {'text': '世界', 'begin_time': 470, 'end_time': 810}]}]}]}
+        cues = [{'text': '你好世界', 'en': 'Hello world'}]
+        result = align(download, IDENTITY, cues)
+        self.assertEqual(result, align({'transcriptions': [download]}, IDENTITY, cues))
+        self.assertEqual(result['captions'], [dict(cues[0], start=.1, end=.91)])
+
     def test_whisper_words_bind_authored_bilingual_cues(self):
         asr = whisper(('打开', 0.2, 0.6), ('Compare', 0.6, 1.2), ('软件', 1.3, 1.7), ('对比', 1.7, 2.1),
                       ('先看', 2.6, 3.0), ('价格', 3.0, 3.5))

@@ -184,7 +184,13 @@ assets/anatomy-video/       时间驱动的 SVG 原理解说渲染接口
 | 动画／空间计划、画面变化与交付记录检查 | `audit_motion.py`、`scan_visual_holds.py`、`check_spatial_plan.py`、`check_visual_plan.py`、`check_acceptance.py` |
 | 音频修订记录、能量变化与降噪效果证据复核 | `audio_acceptance_candidate.py`、`audio_revision_audit.py`、`check_audio_energy_regression.py`、`check_background_utility.py` |
 
-Python 回归测试统一放在 `scripts/tests/`。安装上述 Python 依赖后运行：
+Python 回归测试统一放在 `scripts/tests/`。改动验收逻辑时，先用下列命令检查录屏、声音、字幕、城市路线、版本分享、交付与归档。它逐项列出结果，失败时返回非零退出码。新增漏报或误报修复时，在对应测试模块补上最小复现和正常对照。新增模块也要加入[验收回归集](scripts/tests/acceptance_regressions.py)。
+
+```sh
+python -m unittest -v -b scripts.tests.acceptance_regressions
+```
+
+完整 Python 回归测试还包括城市成片渲染等集成检查。
 
 ```sh
 python -m unittest discover -s scripts/tests -p 'test_*.py'

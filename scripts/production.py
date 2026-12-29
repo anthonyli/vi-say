@@ -262,7 +262,7 @@ def main():
         raise SystemExit(delivery_main(sys.argv[2:]))
     if sys.argv[1:2] == ['check-recorded-edit']:
         from check_recorded_edit import main as edit_main
-        return edit_main(sys.argv[2:])
+        raise SystemExit(edit_main(sys.argv[2:]))
     if sys.argv[1:2] == ['render-recorded-edit']:
         from render_recorded_edit import main as render_edit_main
         return render_edit_main(sys.argv[2:])

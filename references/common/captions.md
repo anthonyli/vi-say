@@ -37,7 +37,7 @@
 
 ## 取得可靠时间
 
-本地 TTS 不自动返回词时间。用当前可用的 ASR 识别最终 WAV，再交给 `align_captions.py`。它接受两种格式：DashScope 风格的毫秒词区间（`transcriptions[].transcripts[].sentences[].words[]`），以及 whisper / faster-whisper 的 `segments[].words[]`（`word/start/end`，单位为秒）。
+本地 TTS 不自动返回词时间。用当前可用的 ASR 识别最终 WAV，再交给 `align_captions.py`。Paraformer 下载的单个 JSON 可直接使用，词时间位于 `transcripts[].sentences[].words[]`，单位为毫秒。也支持外层带 `transcriptions[]` 的 DashScope 结果，以及 Whisper / faster-whisper 的 `segments[].words[]` 或 `words[]`（`word/start/end`，单位为秒）。
 
 本期写好的中英字幕用 `--cues` 按顺序传入，每条为 `{text, en, keywords?, keywordsEn?}`。声音没有做过剪辑或变速时，用 `--audio` 传最终 WAV，脚本会自动建立恒等映射；用 `audio_timing.py` 处理过静音或速度的，改用 `--map` 传它输出的时间映射。
 
@@ -56,7 +56,9 @@ python scripts/align_captions.py --alignment work/task/asr.json --cues work/task
 
 - Remotion 时间轴可直接使用 `captions`；旧信息层的 token 拼接必须保留完整字幕文本。参数见 [Remotion](../tools/remotion.md)。默认小龙编译入口不会自己生成字幕，需要接入 `align_captions.py` 的输出；有声成片缺字幕时，渲染前检查会拦下。
 - 只交独立字幕时运行 `python scripts/render_captions.py --mode srt-only --captions CAPTIONS.json --srt CAPTIONS.srt`。用户要求沿用原文标点时加 `--keep-punctuation`。输入形如 `{"captions":[{"start":0,"end":1,"text":"外面是-5°C。"}]}`，时间单位为秒。已给出准确区间时直接使用。
-- 烧录字幕用 `python scripts/render_captions.py --video VIDEO.mp4 --captions CAPTIONS.json --output SUBTITLED.mp4 --srt CAPTIONS.srt --mode burn`。需要原片副本和配套 SRT 时改用 `sidecar`。输出使用新路径。
+- 烧录字幕用 `python scripts/render_captions.py --video VIDEO.mp4 --captions CAPTIONS.json --output SUBTITLED.mp4 --srt CAPTIONS.srt --mode burn`。需要原片副本和配套 SRT 时改用 `sidecar`。两种模式都检查文本和时间区间，只有 `burn` 检查 ASS 字体和像素宽度。`--validate-only` 沿用所选模式的检查。
+- macOS 系统字体目录中没有苹方文件时，字幕烧录和原声精剪正文会优先用已安装的简体黑体，避免中文显示为方框。指定其他本地字体时，`--font-name` 要与 `--font-file` 中的字体家族名一致。导出后抽帧检查中英文。
+- MP4 和 SRT 都用新路径。若导出时 SRT 路径被占用，脚本会核对文件身份，只撤回本次写出的 MP4。先确认冲突文件的归属，再换用新路径或在冲突解决后重试。
 - 后处理字幕版式以 1920×1080 设计，其他比例需检查并适配安全区，不默认保证通用排版。它不裁切、缩放或补边，也不改变音轨。
 - 看最长字幕、所有接点、首尾及关键操作处；普通字幕约 10–22 个中文字，最多两行。改稿、换声音或改剪辑后重新对齐并复核。
 

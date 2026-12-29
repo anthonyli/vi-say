@@ -10,6 +10,11 @@ from pathlib import Path
 import sys
 import wave
 
+if __package__:
+    from .audio_timing import count_frames_and_secs
+else:
+    from audio_timing import count_frames_and_secs
+
 
 def audio_gaps(audio, duration):
     with wave.open(str(audio), 'rb') as stream:
@@ -64,6 +69,18 @@ def validate_silent_windows(doc):
     return windows
 
 
+def silence_spans(windows):
+    """Join touching windows before applying measurement tolerance at the outer edges."""
+    spans = []
+    for window in windows:
+        start, end = window['start'], window['end']
+        if spans and spans[-1][1] == start:
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((start, end))
+    return spans
+
+
 def check(path, audio_override=None, verify_video=False):
     path = Path(path)
     doc = json.loads(path.read_text())
@@ -74,34 +91,50 @@ def check(path, audio_override=None, verify_video=False):
     if doc.get('fps', 30) != 30:
         errors.append('RecordedComic supports 30 fps only')
     cover_frames, video_frames = doc.get('coverFrames', 0), doc.get('videoFrames', 0)
-    if not doc.get('cover', {}).get('title') or not isinstance(cover_frames, int) or cover_frames <= 0:
+    cover = doc.get('cover', {})
+    if not isinstance(cover, dict) or not cover.get('title') or not isinstance(cover_frames, int) or cover_frames <= 0:
         errors.append('Missing opening cover')
+    elif not cover.get('image') and not isinstance(cover.get('bricks'), list):
+        errors.append('Code-rendered cover requires a cover.bricks array')
+    if not isinstance(doc.get('steps'), list):
+        errors.append('RecordedComic requires a steps array')
     if not isinstance(video_frames, int) or video_frames <= 0:
         errors.append('Invalid videoFrames')
     elif duration * 30 + .01 < cover_frames + video_frames:
         errors.append('Timeline truncates recorded footage')
     if verify_video:
-        import imageio_ffmpeg
         source = path.parent / 'public' / doc['video']
-        frames, source_seconds = imageio_ffmpeg.count_frames_and_secs(str(source))
+        frames, source_seconds = count_frames_and_secs(source)
         if frames != video_frames or abs(source_seconds - video_frames / 30) > .1:
             errors.append('Source video frame count or timing differs from declared 30fps footage')
     cues = doc.get('captions', [])
     options = doc.get('captionOptions', {})
     if any(key in options for key in ('keywords', 'keywordsEn', 'bilingual')):
         errors.append('captionOptions cannot override caption content or disable bilingual highlighting')
-    if not cues or any(not c.get('en', '').strip() for c in cues):
+    if not isinstance(cues, list) or not cues:
         errors.append('Missing bilingual captions')
+        cues = []
     keys = doc.get('keywords', [])
-    if not keys or not any(k.casefold() in c.get('text', '').casefold()
-                          for c in cues for k in c.get('keywords', keys)):
-        errors.append('No visible caption keyword match')
+    matched = False
     previous_end = 0
-    for cue in cues:
+    for index, cue in enumerate(cues):
+        if not isinstance(cue, dict):
+            errors.append(f'captions[{index}] must be an object')
+            continue
+        for field in ('text', 'en'):
+            value = cue.get(field)
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f'Missing bilingual captions: captions[{index}].{field} must be a nonempty string')
+        if isinstance(cue.get('text'), str):
+            text = cue['text'].casefold()
+            matched |= any(isinstance(k, str) and k.strip() and k.casefold() in text
+                           for k in cue.get('keywords', keys) or [])
         start, end = cue.get('start', -1), cue.get('end', -1)
         if not (previous_end <= start < end <= duration):
             errors.append('Invalid, overlapping or unordered caption interval')
         previous_end = end
+    if not keys or not matched:
+        errors.append('No visible caption keyword match')
     audio = Path(audio_override) if audio_override else path.parent / doc['audioFile']
     gaps, audible, seconds = audio_gaps(audio, duration)
     if not audible:
@@ -112,8 +145,9 @@ def check(path, audio_override=None, verify_video=False):
         errors.append('Audio file ends before the timeline; intentional silence must exist in the mix')
     uncovered = []
     windows = validate_silent_windows(doc)
+    spans = silence_spans(windows)
     for start, end in gaps:
-        if not any(w['start'] <= start + .03 and w['end'] >= end - .03 for w in windows):
+        if not any(left <= start + .03 and right >= end - .03 for left, right in spans):
             uncovered.append([start, end])
     if uncovered:
         errors.append(f'Narration silence exceeds 1.2s: {uncovered}')

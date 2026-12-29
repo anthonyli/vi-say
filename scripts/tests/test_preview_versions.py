@@ -75,6 +75,57 @@ class PreviewVersions(unittest.TestCase):
                     self.assertEqual(bundle.read('media/photo.jpg'),expected)
                     self.assertEqual('media/extra.jpg' in bundle.namelist(),version==second)
 
+    def test_city_share_limits_late_documents_to_the_selected_version(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, ready = Path(temp)/'前审', Path(temp)/'stage'
+            ready.mkdir()
+            (ready/'index.html').write_text('v1')
+            first = publish(ready, root, city=True).parent
+            (ready/'index.html').write_text('v2')
+            (ready/'口播稿.md').write_text('new draft')
+            second = publish(ready, root, city=True).parent
+            doc, output = first/'口播稿.md', root/'分享包/v1.zip'
+            doc.symlink_to(second/doc.name)
+            with self.assertRaisesRegex(ValueError, '口播稿.md'):
+                share_city_version(first, output)
+            self.assertFalse(output.exists())
+            doc.unlink()
+            nested = first/'附件'/doc.name
+            nested.parent.mkdir()
+            nested.symlink_to(second/doc.name)
+            with self.assertRaisesRegex(ValueError, '附件/口播稿.md'):
+                share_city_version(first, output)
+            nested.unlink()
+            doc.write_text('reviewed draft')
+            with zipfile.ZipFile(share_city_version(first, output)) as bundle:
+                self.assertEqual(bundle.read(doc.name), b'reviewed draft')
+                self.assertEqual(bundle.read('index.html'), b'v1')
+
+    def test_city_share_requires_pinned_media_in_the_actual_pool(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, ready = Path(temp)/'前审', Path(temp)/'stage'
+            (ready/'media').mkdir(parents=True)
+            (ready/'index.html').write_text('v1')
+            (ready/'media/clip.mp4').write_bytes(b'clip')
+            first = publish(ready, root, city=True).parent
+            output = root/'分享包/v1.zip'
+            other = root/'v2/media'
+            shutil.copytree(ready/'media', other)
+            (first/'media').unlink()
+            (first/'media').symlink_to(other)
+            with self.assertRaisesRegex(ValueError, 'clip.mp4'):
+                share_city_version(first, output)
+            (first/'media').unlink()
+            (first/'media').symlink_to(root/'共享资源')
+            manifest = first/'delivery.json'
+            doc = json.loads(manifest.read_text())
+            for digest in ('', '0'*64):
+                doc['artifacts']['preview_media/clip.mp4']['sha256'] = digest
+                manifest.write_text(json.dumps(doc))
+                with self.subTest(digest=digest), self.assertRaisesRegex(ValueError, 'clip.mp4'):
+                    share_city_version(first, output)
+            self.assertFalse(output.exists())
+
     def test_custom_recording_page_cannot_replace_standard_preview_by_default(self):
         cli = [sys.executable, str(Path(__file__).resolve().parents[1] / 'production.py'), 'publish-preview']
         with tempfile.TemporaryDirectory() as temp:

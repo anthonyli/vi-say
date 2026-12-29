@@ -1,5 +1,6 @@
 # Copyright 2026 Anthony Li. SPDX-License-Identifier: Apache-2.0
 """Bake the sky and municipal light field once for offline previews and renders."""
+from collections import Counter
 import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -40,12 +41,20 @@ def _project(coords):
 
 def _layout(config, stops):
     # Fit *all* islands, districts and stops, including visits outside the city.
-    names = {}
+    stations = {}
     route = []
     for stop in stops:
-        coords = [stop['lon'], stop['lat']]
+        coords = (stop['lon'], stop['lat'])
         route.append(_project(coords))
-        names.setdefault(stop.get('shortLabel') or stop['label'], coords)
+        stations.setdefault(coords, stop)
+    labels = [stop.get('shortLabel') or stop['label'] for stop in stations.values()]
+    counts = Counter(labels)
+    names = {}
+    for coords, label in zip(stations, labels):
+        name = label if counts[label] == 1 else stations[coords]['label']
+        if name in names:
+            raise ValueError(f'星空地图的不同站点重名，请改用不同的站名或简称：{name}')
+        names[name] = coords
     for place in config['places']:
         names.setdefault(place['name'], place['coords'])
     points = [_project(coords) for coords in names.values()]

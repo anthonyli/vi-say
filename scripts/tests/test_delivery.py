@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,16 +11,26 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_delivery import check, main, SELF_MEDIA
 from revise_delivery import create
+from audio_timing import ffmpeg
 
 class Delivery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as tmp:
+            movie = Path(tmp) / 'film.mp4'
+            subprocess.run([ffmpeg(), '-v', 'error', '-f', 'lavfi', '-i', 'color=s=32x32:r=1:d=1',
+                            '-c:v', 'libx264', str(movie)], check=True)
+            cls.movie_bytes = movie.read_bytes()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name);self.manifest = self.root/'delivery.json'
         self.doc = {'schema_version':1,'profile':'self_media_narrated','artifacts':{}}
         sizes = {'poster_16x9':(160,90),'poster_4x3':(120,90),'poster_3x4':(90,120)}
         for role in SELF_MEDIA:
-            p=self.root/(role+('.png' if role in sizes else '.txt'))
+            p=self.root/(role+('.png' if role in sizes else '.mp4' if role == 'video' else '.txt'))
             if role in sizes:Image.new('RGB',sizes[role]).save(p)
+            elif role == 'video':p.write_bytes(self.movie_bytes)
             else:p.write_text('synthetic test fixture')
             self.bind(role,p)
     def bind(self,role,p):
@@ -86,6 +97,40 @@ class Delivery(unittest.TestCase):
 
     def test_complete_is_not_quality_approval(self):
         r=self.run_check();self.assertTrue(r['complete']);self.assertFalse(r['quality_assessed'])
+
+    def test_webm_preview_cannot_be_reinserted_as_final_video(self):
+        proxy = self.root / 'review.webm'
+        proxy.write_bytes(b'\x1aE\xdf\xa3webm')
+        proxy_item = {'path': proxy.name, 'sha256': hashlib.sha256(proxy.read_bytes()).hexdigest()}
+        review = self.root / 'review.json'
+        review.write_text(json.dumps(dict(schema_version=1, profile='custom', required=['video'],
+            scope_reason='前审', scope_basis=dict(kind='standalone_artifact', request='只要预览'),
+            artifacts={'video': proxy_item})))
+        self.assertTrue(check(review)['complete'])
+        create(review, self.manifest, [], '生成正式版', promote=True)
+        release = json.loads(self.manifest.read_text())
+        self.assertFalse(release['artifacts']['video']['path'])
+        release['artifacts'].update(self.doc['artifacts'])
+        self.doc = release
+        self.assertTrue(self.run_check()['complete'])
+        for name in ('review.webm', 'renamed.mp4'):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(proxy.read_bytes())
+                self.bind('video', path)
+                result = self.run_check()
+                self.assertFalse(result['complete'])
+                self.assertIn('MP4', ' '.join(result['errors']))
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main([str(self.manifest), '--handoff']), 1)
+
+    def test_mp4_container_without_a_video_stream_is_not_a_film(self):
+        audio = self.root / 'audio-only.mp4'
+        subprocess.run([ffmpeg(), '-v', 'error', '-f', 'lavfi', '-i', 'sine=d=0.25',
+                        '-c:a', 'aac', str(audio)], check=True)
+        self.bind('video', audio)
+        self.assertIn('MP4', ' '.join(self.run_check()['errors']))
+
     def test_handoff_lists_publishable_files_only_after_complete_check(self):
         copy_file = self.root / '发布文案.txt'
         copy_file.write_text('标题：录屏实测\n\n可直接复制的正文。')
@@ -117,7 +162,7 @@ class Delivery(unittest.TestCase):
         (self.root/'poster_3x4.png').unlink()
         self.assertEqual(len(self.run_check()['errors']),2)
     def test_modified_artifact_fails(self):
-        (self.root/'video.txt').write_text('different video fixture')
+        (self.root/'video.mp4').write_text('different video fixture')
         self.assertFalse(self.run_check()['complete'])
     def test_wrong_ratio_even_with_new_hash_fails(self):
         p=self.root/'poster_3x4.png';Image.new('RGB',(160,90)).save(p);self.bind('poster_3x4',p)
@@ -146,7 +191,7 @@ class Delivery(unittest.TestCase):
         self.run_check();original=self.manifest.read_bytes()
         self.assertEqual(main([str(self.manifest),'--output',str(self.manifest)]),2)
         self.assertEqual(self.manifest.read_bytes(),original)
-        self.assertEqual(main([str(self.manifest),'--output',str(self.root/'video.txt')]),2)
+        self.assertEqual(main([str(self.manifest),'--output',str(self.root/'video.mp4')]),2)
 
     def test_revision_report_preserves_baseline_and_poster_sources(self):
         self.assertTrue(self.run_check()['complete'])

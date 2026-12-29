@@ -255,13 +255,25 @@ def highlight(text, keywords):
     return ''.join(result) + ass_escape(text[end:])
 
 
-def ass_text(captions, font_name='PingFang SC', font_size=40, font_file=None):
+def default_ass_font():
+    # On macOS with on-demand PingFang, libass can silently choose Helvetica
+    # for Chinese text. Use the installed system Heiti face in that case.
+    fonts = Path('/System/Library/Fonts')
+    if (fonts / 'STHeiti Medium.ttc').is_file() and not (fonts / 'PingFang.ttc').is_file():
+        return 'Heiti SC'
+    return 'PingFang SC'
+
+
+def ass_text(captions, font_name=None, font_size=40, font_file=None, *, play_res=(1920, 1080)):
+    if font_name is None:
+        font_name = default_ass_font()
     if not isinstance(font_name, str) or not font_name.strip() or any(c in font_name for c in ',\r\n{}\\'):
         raise ValueError('Font name must be plain text without ASS delimiters')
     if isinstance(font_size, bool) or not isinstance(font_size, int) or not 20 <= font_size <= 48:
         raise ValueError('Font size must be an integer from 20 to 48')
     captions = display_cues(validate_captions({'captions': captions}))
-    header = ('[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n'
+    canvas_w, canvas_h = play_res
+    header = (f'[Script Info]\nScriptType: v4.00+\nPlayResX: {canvas_w}\nPlayResY: {canvas_h}\n'
               'WrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n'
               'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, '
               'Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, '
@@ -285,7 +297,7 @@ def ass_text(captions, font_name='PingFang SC', font_size=40, font_file=None):
         line_heights = [55, 37] if bilingual else [60] * len(lines)
         padding = 8 if bilingual else 14
         height = sum(line_heights) + padding * 2
-        x, y = (1920 - width) / 2, 1080 - (27 if bilingual else 76) - height
+        x, y = (canvas_w - width) / 2, canvas_h - (27 if bilingual else 76) - height
         interval = f'{timestamp(cue["start"], ass=True)},{timestamp(cue["end"], ass=True)}'
         background = (rf'{{\an7\pos({x:.1f},{y})\p1\bord0\shad0'
                       r'\1c&H0A1217&\1a&H11&}' + rounded_box(width, height) + r'{\p0}')
@@ -293,7 +305,7 @@ def ass_text(captions, font_name='PingFang SC', font_size=40, font_file=None):
         for index, line in enumerate(lines):
             center = round(y + padding + sum(line_heights[:index]) + line_heights[index] / 2)
             size = rf'\fs{sizes[index]}' if bilingual else ''
-            tags = rf'{{\an5\pos(960,{center})\b600\bord0\shad0{size}}}'
+            tags = rf'{{\an5\pos({canvas_w // 2},{center})\b600\bord0\shad0{size}}}'
             text = highlight(line, cue['keywords' if index == 0 else 'keywordsEn']) if bilingual else ass_escape(line)
             events.append(f'Dialogue: 1,{interval},Default,,0,0,0,,{tags}{text}\n')
     return header + ''.join(events)
@@ -324,12 +336,13 @@ def validate_paths(video, output, srt):
     return video, output, srt
 
 
-def render(video, captions, output, srt, *, mode='burn', ffmpeg='ffmpeg', font_name='PingFang SC', font_size=40, font_file=None):
+def render(video, captions, output, srt, *, mode='burn', ffmpeg='ffmpeg', font_name=None, font_size=40, font_file=None):
     if mode not in {'burn', 'sidecar'}:
         raise ValueError('Choose burn or sidecar')
     video, output, srt = validate_paths(video, output, srt)
     captions = validate_captions({'captions': captions})
-    ass = ass_text(captions, font_name, font_size, font_file)
+    if mode == 'burn':
+        ass = ass_text(captions, font_name, font_size, font_file)
     output.parent.mkdir(parents=True, exist_ok=True)
     srt.parent.mkdir(parents=True, exist_ok=True)
     with ExitStack() as stack:
@@ -351,8 +364,24 @@ def render(video, captions, output, srt, *, mode='burn', ffmpeg='ffmpeg', font_n
             if not temporary_video.is_file() or temporary_video.stat().st_size == 0:
                 raise RuntimeError('FFmpeg produced no video')
         # Each target is published exclusively. A concurrent writer is never replaced.
+        original = temporary_video.stat()
         os.link(temporary_video, output)
-        os.link(temporary_srt, srt)
+        try:
+            os.link(temporary_srt, srt)
+        except OSError:
+            # The temporary file shares the same inode, so compare to its pre-link
+            # metadata to also preserve in-place edits by a concurrent writer.
+            try:
+                current = output.lstat()
+                if (os.path.samestat(current, original) and current.st_size == original.st_size
+                        and current.st_mtime_ns == original.st_mtime_ns):
+                    output.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as cleanup_error:
+                raise RuntimeError(f'Could not publish {srt} or roll back {output}. '
+                                   'Inspect both paths before retrying.') from cleanup_error
+            raise
     return {'output': str(output), 'srt': str(srt), 'mode': mode,
             'burned_narration_subtitles': mode == 'burn', 'captions': len(captions),
             'audio_changed': False, 'quality_assessed': False}
@@ -368,7 +397,7 @@ def main(argv=None):
     parser.add_argument('--keep-punctuation', action='store_true',
                         help='Preserve authored punctuation for a standalone SRT')
     parser.add_argument('--ffmpeg', default=os.environ.get('FFMPEG_BIN', 'ffmpeg'))
-    parser.add_argument('--font-name', default='PingFang SC')
+    parser.add_argument('--font-name')
     parser.add_argument('--font-size', type=int, default=40)
     parser.add_argument('--font-file', help='Optional local font for measurement and libass; name must match --font-name')
     parser.add_argument('--validate-only', action='store_true')
@@ -393,7 +422,10 @@ def main(argv=None):
                 result.update(mode=args.mode, srt=str(path))
         elif args.validate_only:
             validate_paths(args.video, args.output, args.srt)
-            ass_text(captions, args.font_name, args.font_size, args.font_file)
+            if args.mode == 'burn':
+                ass_text(captions, args.font_name, args.font_size, args.font_file)
+            else:
+                srt_text(captions)
         else:
             result = render(args.video, captions, args.output, args.srt, mode=args.mode,
                             ffmpeg=args.ffmpeg, font_name=args.font_name, font_size=args.font_size,

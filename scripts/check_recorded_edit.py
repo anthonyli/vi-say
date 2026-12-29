@@ -69,6 +69,10 @@ def validate_plan(doc):
             raise ValueError(f'Playback {index} must declare whether it has embedded captions')
         if playback['embedded_captions'] and any(c['start'] < end and c['end'] > start for c in cues):
             raise ValueError(f'Playback {index} overlaps added captions despite embedded captions')
+        if type(playback.get('audible', True)) is not bool:
+            raise ValueError(f'Playback {index} audible must be true or false')
+        if playback.get('audible', True):
+            audible.append((start, end, f'playback {index}'))
         previous_end = end
 
     outro = doc.get('outro')
@@ -170,7 +174,8 @@ def verify_video(movie, doc, intervals):
         result = subprocess.run([ffmpeg(), '-hide_banner', '-nostdin', '-v', 'info', '-xerror',
             '-i', str(movie), '-map', '0:v:0', '-an', '-vf', 'showinfo=checksum=0',
             '-fps_mode', 'passthrough', '-f', 'null', '-',
-            '-map', '0:a:0', '-vn', '-ar', '8000', '-ac', '1', '-c:a', 'pcm_s16le', str(pcm)],
+            '-map', '0:a:0', '-vn', '-af', 'aresample=8000:async=1:first_pts=0',
+            '-ac', '1', '-c:a', 'pcm_s16le', str(pcm)],
             capture_output=True, text=True)
         if result.returncode:
             return ['Rendered MP4 video/audio could not be fully decoded']

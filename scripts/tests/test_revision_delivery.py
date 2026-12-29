@@ -3,8 +3,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
+from audio_timing import ffmpeg
 from check_delivery import check
 from revise_delivery import create
 
@@ -15,9 +17,10 @@ class RevisionDelivery(unittest.TestCase):
             root = Path(tmp)
             review = root / 'review.json'
             release = root / 'release' / 'delivery.json'
-            for name in ('film.mp4', 'sources.md'):
-                (root / name).write_text(name)
-            artifacts = {role: {'path': name, 'sha256': hashlib.sha256(name.encode()).hexdigest()}
+            subprocess.run([ffmpeg(), '-v', 'error', '-f', 'lavfi', '-i', 'color=s=32x32:r=1:d=1',
+                            '-c:v', 'libx264', str(root / 'film.mp4')], check=True)
+            (root / 'sources.md').write_text('sources.md')
+            artifacts = {role: {'path': name, 'sha256': hashlib.sha256((root / name).read_bytes()).hexdigest()}
                          for role, name in [('video', 'film.mp4'), ('sources', 'sources.md')]}
             review.write_text(json.dumps({'schema_version': 1, 'profile': 'custom',
                 'required': ['video', 'sources', 'poster_4x3'], 'artifacts': artifacts,

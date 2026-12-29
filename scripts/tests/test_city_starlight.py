@@ -14,6 +14,17 @@ from city_starlight import SCALE, _layout, prepare_starlight
 
 
 class CityStarlight(unittest.TestCase):
+    def test_shared_short_label_keeps_both_route_markers(self):
+        config = dict(places=[], districts=dict(features=[]))
+        east = dict(label='东岸公园', shortLabel='公园', lon=112.2, lat=30.2)
+        west = dict(label='西岸公园', shortLabel='公园', lon=112.8, lat=30.7)
+        _, _, places, _, route = _layout(config, [east, west, east])
+        self.assertEqual([p['name'] for p in places], ['东岸公园', '西岸公园'])
+        self.assertEqual([p['point'] for p in places], route[:2])
+        self.assertEqual(route[0], route[2])
+        with self.assertRaisesRegex(ValueError, '重名'):
+            _layout(config, [east, dict(west, label='东岸公园')])
+
     def test_municipal_lights_and_ground_labels(self):
         def ring(x, y, size):
             return [[x,y],[x+size,y],[x+size,y+size],[x,y+size],[x,y]]

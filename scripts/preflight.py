@@ -103,11 +103,12 @@ def run(project, timeline, audio=None, *, preview=False, outro=None):
             f'Dragon series videos default to the comic theme; background is {modules.get("background", "unset")}')
 
     if audio is not None and not preview:
-        report = audit(audio, minimum=MAX_GAP)
+        report = audit(audio, minimum=min(MAX_LEADING, MAX_GAP))
         for pause in report['pauses']:
-            if pause['start'] <= .001 and pause['duration'] > MAX_LEADING:
-                found['leading_silence'].append(f'Narration starts after {pause["end"]:.2f}s of silence')
-            elif pause['end'] < duration - .05:
+            if pause['start'] <= .001:
+                if pause['duration'] > MAX_LEADING:
+                    found['leading_silence'].append(f'Narration starts after {pause["end"]:.2f}s of silence')
+            elif pause['duration'] >= MAX_GAP and pause['end'] < duration - .05:
                 found['audio_gaps'].append(f'{pause["duration"]:.2f}s silence at {pause["start"]:.2f}–{pause["end"]:.2f}s')
         edges = [(0.0, captions[0]['start'])] if captions else []
         edges += [(a['end'], b['start']) for a, b in zip(captions, captions[1:])]

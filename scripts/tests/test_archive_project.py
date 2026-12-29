@@ -286,6 +286,31 @@ class ArchiveTests(unittest.TestCase):
                          {'README.md', 'copy.txt', 'v1/index.html', 'v1/clip.mp4'})
         self.assertIn(movie_hash, (self.destination() / 'README.md').read_text())
 
+    def test_omission_respects_first_html_base_href_and_rejects_unsafe_bases(self):
+        page = self.put('outputs/demo/index.html', b'')
+        self.put('outputs/demo/assets/clip.mp4', b'one shot')
+        self.spec['packages'] = []
+        self.spec['files'] = self.spec['files'][1:] + [
+            dict(source='outputs/demo/' + name, kind='preview', to='preview/' + name)
+            for name in ('index.html', 'assets/clip.mp4')]
+        self.spec['html_replaces'] = [dict(source='outputs/demo/final.mp4', entry='preview/index.html',
+                                           verification='Synthetic offline check')]
+        video = '<video src="clip.mp4?quality=high#t=1"></video>'
+        for base in ('assets/', './assets/?v=1', 'assets/page.html', 'assets/.'):
+            with self.subTest(base=base):
+                page.write_text(f'<base target="_blank"><base href="{base}"><base href="ignore/">' + video)
+                self.assertIn('outputs/demo/final.mp4', self.plan()['omitted_mp4'])
+        self.spec['files'][-1]['to'] = 'preview/clip.mp4'
+        page.write_text('<base href="assets/">' + video)
+        with self.assertRaisesRegex(ValueError, 'unselected MP4'):
+            self.plan()
+        for base in ('https://example.org/', '//host/', '/assets/', 'file:///tmp/', '../', '%2e%2e/'):
+            with self.subTest(base=base), self.assertRaisesRegex(ValueError, 'base href'):
+                page.write_text(f'<base href="{base}">' + video)
+                self.plan()
+        page.write_text('<base href=""><base href="assets/">' + video)
+        self.assertIn('outputs/demo/final.mp4', self.plan()['omitted_mp4'])
+
     def test_preview_needs_its_own_entry_point_in_destination_tree(self):
         self.put('outputs/demo/index.html', b'<video src="media/clip.mp4"></video>')
         self.spec['files'].append({'source': 'outputs/demo/final.mp4', 'to': 'v7/media/clip.mp4', 'kind': 'preview'})
@@ -332,6 +357,58 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError,'interrupted cleanup'):archive.run_plan(self.root,plan)
         self.assertTrue((self.root/'outputs/demo/final.mp4').exists())
         self.assertEqual(archive.run_plan(self.root,plan)['status'],'complete')
+
+    def test_failed_completion_receipt_cannot_delete_a_recreated_staging_file(self):
+        draft = self.staged_draft()
+        name = 'work/stage/intermediate.txt'
+        self.put(name, b'generated')
+        draft['discard'] = [name]
+        plan = archive.make_plan(self.root, draft)
+        save = archive.save_json
+
+        def fail_last(path, receipt, **kwargs):
+            if receipt['phase'] == 'complete':
+                raise OSError('receipt write failed')
+            save(path, receipt, **kwargs)
+
+        with patch.object(archive, 'save_json', side_effect=fail_last):
+            with self.assertRaisesRegex(OSError, 'receipt write failed'):
+                archive.run_plan(self.root, plan)
+        self.assertFalse((self.root/'work/stage').exists())
+        recreated = self.put(name, b'generated')
+        with self.assertRaisesRegex(ValueError, 'replaced'):
+            archive.run_plan(self.root, plan)
+        self.assertEqual(recreated.read_bytes(), b'generated')
+        self.assertEqual((self.destination()/'story.txt').read_bytes(), b'script')
+        recreated.unlink()
+        recreated.parent.rmdir()
+        self.assertEqual(archive.run_plan(self.root, plan)['status'], 'complete')
+
+    def test_partial_cleanup_rejects_identical_recreated_file_in_original_directory(self):
+        plan = self.plan()
+        name = 'work/demo/qa/check.json'
+        with patch.object(Path, 'rmdir', side_effect=OSError('interrupted')):
+            with self.assertRaisesRegex(OSError, 'interrupted'):
+                archive.run_plan(self.root, plan)
+        self.assertFalse((self.root/name).exists())
+        recreated = self.put(name, b'process report')
+        with self.assertRaisesRegex(ValueError, 'replaced'):
+            archive.run_plan(self.root, plan)
+        self.assertEqual(recreated.read_bytes(), b'process report')
+
+    def test_legacy_verified_receipt_stops_before_deleting_a_new_file(self):
+        plan = archive.make_plan(self.root, self.spec, plan_schema=4)
+        with patch.object(Path, 'rmdir', side_effect=OSError('interrupted')):
+            with self.assertRaisesRegex(OSError, 'interrupted'):
+                archive.run_plan(self.root, plan)
+        path = self.root/'.cache/archive'/f"{plan['plan_id']}.receipt.json"
+        receipt = json.loads(path.read_text())
+        del receipt['source_ids']
+        archive.save_json(path, receipt)
+        recreated = self.put('work/demo/qa/check.json', b'process report')
+        with self.assertRaisesRegex(ValueError, 'replaced'):
+            archive.run_plan(self.root, plan)
+        self.assertEqual(recreated.read_bytes(), b'process report')
 
     def test_new_or_changed_files_after_plan_block_any_archive_mutation(self):
         plan=self.plan();self.put('work/demo/new.wav',b'ongoing narration')

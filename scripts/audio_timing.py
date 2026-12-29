@@ -25,6 +25,28 @@ def ffmpeg():
         raise SystemExit('Install ffmpeg or imageio-ffmpeg, or set FFMPEG_BIN.')
 
 
+def parse_video_progress(stdout):
+    """Read the last frame count and stream end time from FFmpeg's -progress pipe:1."""
+    fields = dict(line.split('=', 1) for line in stdout.splitlines() if '=' in line)
+    try:
+        frames, micros = int(fields['frame']), int(fields['out_time_us'])
+    except (KeyError, ValueError) as exc:
+        raise ValueError('FFmpeg did not report decoded video frames and timing') from exc
+    if fields.get('progress') != 'end' or frames <= 0 or micros <= 0:
+        raise ValueError('FFmpeg did not finish decoding a nonempty video')
+    return frames, micros / 1_000_000
+
+
+def count_frames_and_secs(path):
+    """Decode the first video stream without adding frames or counting audio tails."""
+    result = subprocess.run([ffmpeg(), '-nostdin', '-v', 'error', '-xerror', '-i', str(path),
+                             '-map', '0:v:0', '-vf', 'setpts=PTS-STARTPTS', '-vsync', '0',
+                             '-progress', 'pipe:1', '-f', 'null', '-'], capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError('Cannot decode video: ' + result.stderr[-2000:])
+    return parse_video_progress(result.stdout)
+
+
 def probe(path):
     result = subprocess.run([ffmpeg(), '-hide_banner', '-i', str(path), '-af',
         'silencedetect=noise=-45dB:d=0.55', '-f', 'null', '-'], capture_output=True, text=True)

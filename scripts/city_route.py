@@ -11,11 +11,11 @@ _PREFERENCE = {'motorway': 1.0, 'trunk': 1.0, 'primary': .8, 'secondary': .8, 't
 _SNAP_LIMIT = 60.0
 
 
-def route_legs(roads, points):
-    """沿真实道路连接相邻站点，返回每站到达路径 [[x,z],…]；与上一站不连通时为 None。"""
+def _road_graph(roads, points):
+    """Connect each reachable stop to its nearest point on a drivable road."""
     step = 3.0
     node = lambda p: (round(p[0] / step), round(p[1] / step))
-    edges, where = {}, {}
+    segments, where = [], {}
     for road in roads:
         if road.get('cls') in _BLOCKED:
             continue
@@ -25,17 +25,46 @@ def route_legs(roads, points):
             if ka == kb:
                 continue
             where[ka], where[kb] = a, b
-            length = math.dist(a, b) * weight
-            edges.setdefault(ka, []).append((kb, length))
-            edges.setdefault(kb, []).append((ka, length))
-    legs = [None]
-    for start, goal in zip(points, points[1:]):
-        if not where:
-            legs.append(None)
+            segments.append((a, b, ka, kb, math.dist(a, b) * weight))
+
+    # Split only the chosen edge at each projected stop. Rounding these new
+    # points into the junction grid would connect unrelated roads at crossings.
+    splits, snapped = {}, []
+    for point in points:
+        nearest, distance = None, math.inf
+        for index, (a, b, ka, kb, _) in enumerate(segments):
+            t, projection = _project_to_segment(point, a, b)
+            gap = math.dist(point, projection)
+            if gap <= _SNAP_LIMIT and gap < distance:
+                nearest, distance = (index, t, projection, ka, kb), gap
+        if nearest is None:
+            snapped.append(None)
             continue
-        nearest = lambda pt: min(where, key=lambda k: math.dist(where[k], pt))
-        s, t = nearest(start), nearest(goal)
-        if math.dist(where[s], start) > _SNAP_LIMIT or math.dist(where[t], goal) > _SNAP_LIMIT:
+        index, t, projection, ka, kb = nearest
+        if 0 < t < 1:
+            key = (index, t, 'stop')
+            where[key] = projection
+            splits.setdefault(index, {})[t] = key
+        else:
+            key = ka if t == 0 else kb
+        snapped.append(key)
+
+    edges = {}
+    for index, (_, _, ka, kb, length) in enumerate(segments):
+        chain = [(0, ka), *sorted(splits.get(index, {}).items()), (1, kb)]
+        for (lo, left), (hi, right) in zip(chain, chain[1:]):
+            cost = (hi - lo) * length
+            edges.setdefault(left, []).append((right, cost))
+            edges.setdefault(right, []).append((left, cost))
+    return edges, where, snapped
+
+
+def route_legs(roads, points):
+    """沿真实道路连接相邻站点，返回每站到达路径 [[x,z],…]；与上一站不连通时为 None。"""
+    edges, where, snapped = _road_graph(roads, points)
+    legs = [None]
+    for start, goal, s, t in zip(points, points[1:], snapped, snapped[1:]):
+        if s is None or t is None:
             legs.append(None)
             continue
         best, back, queue = {s: 0.0}, {}, [(0.0, s)]
@@ -56,15 +85,21 @@ def route_legs(roads, points):
         while chain[-1] != s:
             chain.append(back[chain[-1]])
         path = [list(start)] + [list(where[k]) for k in reversed(chain)] + [list(goal)]
-        legs.append([[round(x, 1), round(z, 1)] for x, z in path])
+        rounded = [[round(x, 1), round(z, 1)] for x, z in path]
+        distinct = [p for i, p in enumerate(rounded) if i == 0 or p != rounded[i-1]]
+        legs.append(distinct if len(distinct) > 1 else [rounded[0], rounded[-1]])
     return legs
 
 
-def _segment_distance(p, a, b):
+def _project_to_segment(p, a, b):
     dx, dz = b[0] - a[0], b[1] - a[1]
     span = dx * dx + dz * dz
     t = 0.0 if span == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / span))
-    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t)
+    return t, (a[0] + dx * t, a[1] + dz * t)
+
+
+def _segment_distance(p, a, b):
+    return math.dist(p, _project_to_segment(p, a, b)[1])
 
 
 def leg_steps(path, roads, meters, near=6.0, keep=5, gap=25.0, unnamed='沿途公路'):
