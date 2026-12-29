@@ -71,9 +71,11 @@ Choose the video type by the intended outcome. A GitHub introduction can include
 
 ### 4. Prepare capabilities and iterate
 
-The agent checks the environment needed for the task. Editing and rendering require Python, Node/npm, FFmpeg, suitable fonts, and the corresponding dependencies. New narration also requires a local model and an authorized reference voice; see [local speech setup](references/tools/local-tts.md). Store voice samples, accurate transcripts, and configuration in the production project's `private/voice/`. Private voice assets are not bundled with the public skill. You can request a silent preview while speech prerequisites are being prepared.
+The agent checks the environment needed for the task. Editing and rendering require Python, Node/npm, FFmpeg, suitable fonts, and the corresponding dependencies. Voice cloning requires a local model and an authorized recording. See [local speech setup](references/tools/local-tts.md). Store voice samples, accurate transcripts, and configuration in the production project's `private/voice/`. Private voice assets are not bundled with the public skill. You can request a silent preview while speech prerequisites are being prepared.
 
-By default, download speech models into **the current production project's `private/models/`**. They stay with that project when it is moved or deleted. You can instead reuse a shared model through a relative configuration path or a project-local symbolic link. Installing or removing the skill does not automatically download or delete models.
+During initial setup or when you first need narration, the agent checks for an existing voice profile. If none exists, it asks [how to generate narration](references/tools/local-tts.md#首次选择配音模型). **NeuTTS Mini 1** is preselected (about 128 MB with voice cloning). You can also choose **Qwen3-TTS** (about 2.33 GB on Apple silicon or 2.51 GB on Linux x86_64 CPU) or **Use the system default voice without downloading**. System speech requires no recording or voice cloning. The agent reuses existing settings and skips setup for silent projects or edits that keep the original audio.
+
+The selected model goes into **the current production project's `private/models/`**. You can reuse shared weights through a relative configuration path or a project-local symbolic link. Installing or removing the skill does not automatically download or delete models.
 
 Keep authorized voice profiles in separate directories such as `private/voice/female/` and `private/voice/male/`. Choose a profile explicitly or randomly once per episode. Narration, revisions, and the outro reuse that selection; see [voice selection](references/tools/local-tts.md#多音色与每期选择).
 
@@ -216,7 +218,7 @@ Keep type-specific guidance in `references/routes/`. Link each new type from [SK
 
 - The default dragon and complete Remotion editorial scenes support 16:9 video. Posters have separate 4:3, 3:4, and 16:9 compositions. Vertical character video needs its own layout implementation.
 - The character uses transparent image layers with a 3D-style appearance. Mouth opening follows audio volume; this is not a 3D rig or phoneme-based lip sync.
-- Local speech supports MLX or PyTorch CPU backends. Captions require external ASR/alignment results; there is no unified ASR installation and conversion entry point yet.
+- Local narration supports the default speech reader, NeuTTS Mini 1, and Qwen3-TTS (MLX or PyTorch CPU). Captions require external ASR/alignment results; there is no unified ASR installation and conversion entry point yet.
 - The default speech language is Chinese. Specify English or another desired language and test it with your chosen model and voice before producing the full narration. Bundled example text also needs to be adapted to that language.
 - Automated checks validate structure, timing, records, and artifact identity. Visual quality and listening still require actual review. Specialized rendering routes are not all integrated into the default production command.
 

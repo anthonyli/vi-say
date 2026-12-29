@@ -200,6 +200,9 @@ class RecordedEditTests(unittest.TestCase):
                              'excerpt':{'source':self.video.name,'start':2.,'end':3.}}
         self.write_plan()
         self.assertTrue(check(self.plan)['complete'])
+        report.write_text(json.dumps({'engine': 'system-default', 'voice_identity': {}}))
+        with self.assertRaisesRegex(ValueError, 'different reference'):
+            check(self.plan)
         report.write_text(json.dumps({'voice_identity': {'reference_audio_sha256': 'wrong-reference'}}))
         with self.assertRaisesRegex(ValueError, 'different reference'):
             check(self.plan)

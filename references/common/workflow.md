@@ -4,6 +4,7 @@
 
 ## 制作前的项目约定
 
+- 初始化或首次生成旁白时先[选择配音方式](../tools/local-tts.md#首次选择配音模型)。沿用已有配置，未配置时可选「不下载，使用系统默认语音」。只用已有音轨或做无声内容时跳过。等待选择期间可以继续取材、写稿和分镜。
 - 制作过程放在 `work/<项目>/`，交付物放在 `outputs/<项目>/` 的对应版本。授权参考声和私有模型只从本项目或用户指定位置读取。保存初始要求、后续修改和实际使用的提示词。每次调用生成工具前执行 [record-prompt](../tools/production.md#调用时保存提示词)，换比例、重绘和重试分别登记。
 - 简记受众与语气、交付范围、开场与片尾、已认可的参考和版本、保留项、疑问及验证方式。分别记录字形、构图、材质、背景、镜头和运动等参考。用户认可其中一项时保留对应细节。累积更新约定，已有决定无需重问。
 - 完整项目从开工起登记[交付清单](../tools/delivery-check.md)。沿用原项目的范围和已有成果。预览获确认前只登记海报和发布文案需求，明确要求先看海报或单独委托时按本次要求执行。
@@ -54,7 +55,7 @@
 | 其他可执行复用能力 | [reuse-map.md](../tools/reuse-map.md) | 已有脚本与当前自动化边界 |
 | 按项目归档交付产物 | [项目归档](archiving.md) | `production.py archive` 依清单去重、校验后清理 |
 | 原声同步剪辑 | [recorded-video.md](../tools/recorded-video.md) | 脚本按单源 EDL 执行，多源先整理母版 |
-| 本地合成 | [local-tts.md](../tools/local-tts.md) | MLX／CPU，依赖、模型和声音另备 |
+| 本地合成 | [local-tts.md](../tools/local-tts.md) | 本机默认朗读、NeuTTS 或千问，按需准备 |
 | 实录信息层 | [remotion.md](../tools/remotion.md) | overlays，16:9／4:3／3:4 |
 | 比较、流程、数据与状态 | [editorial-scenes.md](../tools/editorial-scenes.md) | scenes，16:9 |
 | 对象连续变化与空间迁移 | [shared-motion.md](../tools/shared-motion.md) | 独立 Python API，含转场与空间接口 |

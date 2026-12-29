@@ -13,6 +13,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, MagicMock
+import warnings
 import wave
 
 import numpy as np
@@ -336,6 +337,108 @@ class LocalVoiceTests(unittest.TestCase):
             voice.synthesize(self.plan())
         self.assertEqual(report.read_text(), 'existing report')
         self.assertFalse(self.output.exists())
+
+    def prepare_neutts(self):
+        (self.model / "model.safetensors").unlink()
+        for part in ("backbone", "decoder", "voice-encoder"):
+            (self.model / f"neutts-{part}-q8_0.gguf").write_bytes(b"fixture")
+        self.config.update(engine="neutts-mini", generation={"seed": 42})
+        self.save_config()
+        self.text.write_text("第一段。\n\n第二段。", encoding="utf-8")
+
+    def test_neutts_offline_check_only_and_consent(self):
+        self.prepare_neutts()
+        with patch.dict(sys.modules, {"neutts": None, "soundfile": None, "torch": None}), \
+                patch("socket.socket.connect", side_effect=AssertionError("network access")), \
+                contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(voice.main(["--config", str(self.config_path), "--text", str(self.text),
+                                         "--output", str(self.output), "--check-only"]), 0)
+        check = json.loads(stdout.getvalue())
+        self.assertFalse(check["model_loaded"] or check["audio_generated"] or self.output.parent.exists())
+        self.assertEqual((check["mode"], check["segments"]), ("anchored", 2))
+        self.config["consent"]["authorized"] = False
+        self.save_config()
+        with self.assertRaisesRegex(ValueError, "actual consent"):
+            self.plan()
+
+    def test_neutts_requires_complete_weights_and_locks_each_file(self):
+        self.prepare_neutts()
+        self.config["voice_lock"] = {"schema_version": 1, "id": "mini", "assets": self.plan().identity}
+        self.save_config()
+        self.assertEqual(self.plan().voice_id, "mini")
+        for path in [self.model / "config.json", *self.model.glob("*.gguf")]:
+            original = path.read_bytes()
+            path.unlink()
+            with self.subTest(missing=path.name), self.assertRaisesRegex(ValueError, "existing nonempty"):
+                self.plan()
+            path.write_bytes(b"")
+            with self.subTest(empty=path.name), self.assertRaisesRegex(ValueError, "existing nonempty"):
+                self.plan()
+            path.write_bytes(original + b" ")
+            with self.subTest(changed=path.name), self.assertRaisesRegex(ValueError, "Locked voice"):
+                self.plan()
+            path.write_bytes(original)
+
+    @contextlib.contextmanager
+    def mock_neutts(self, frames):
+        mini, sf = MagicMock(), MagicMock()
+        mini.return_value.sample_rate = 24000
+        mini.return_value.infer.return_value = np.zeros(frames, dtype=np.float32)
+        sf.write.side_effect = lambda path, samples, rate, subtype: write_wav(path, len(samples))
+        with patch.dict(sys.modules, {"neutts": SimpleNamespace(NeuTTSMini=mini), "soundfile": sf,
+                                      "torch": None}), patch.dict(os.environ):
+            yield mini, sf
+
+    def test_neutts_clones_once_and_reuses_voice_without_torch(self):
+        self.prepare_neutts()
+        plan = self.plan()
+        with self.mock_neutts(2400) as (mini, sf):
+            voice.synthesize(plan)
+            self.assertEqual(os.environ["NEUTTS_TELEMETRY"], "0")
+            self.assertEqual(os.environ["HF_HUB_OFFLINE"], "1")
+        mini.assert_called_once_with(str(plan.model), language="zh", neural_engine="off", telemetry=False, seed=42)
+        tts = mini.return_value
+        tts.add_voice.assert_called_once_with("narrator", str(plan.reference_audio), plan.reference_text, language="zh")
+        self.assertEqual(tts.infer.call_args_list, [
+            unittest.mock.call(text, speaker="narrator", language="zh") for text in ("第一段。", "第二段。")])
+        self.assertEqual(sf.write.call_count, 2)
+        self.assertEqual(voice.wav_info(self.output)["frames"], 4800)
+        report = json.loads(self.output.with_suffix(".generation.json").read_text())
+        self.assertEqual(report["sampling"], {"seed": 42})
+        self.assertEqual((report["engine"], report["mode"]), ("neutts-mini", "anchored"))
+
+    def test_neutts_rejects_segments_at_or_over_thirty_seconds(self):
+        self.prepare_neutts()
+        for frames in (30 * 24000, 30 * 24000 + 1):
+            with self.subTest(frames=frames), self.mock_neutts(frames) as (mini, sf):
+                with self.assertRaises(RuntimeError):
+                    voice.synthesize(self.plan())
+                mini.return_value.infer.assert_called_once()
+                sf.write.assert_not_called()
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.output.with_suffix(".generation.json").exists())
+
+    def test_neutts_aborts_on_truncation_warning_even_with_a_short_buffer(self):
+        self.prepare_neutts()
+        def truncated(*args, **kwargs):
+            warnings.warn("the audio stopped at the 30 s limit before the end of the text")
+            return np.zeros(100)
+        with self.mock_neutts(100) as (mini, sf):
+            mini.return_value.infer.side_effect = truncated
+            with self.assertRaises(voice.SegmentTooLong):
+                voice.synthesize(self.plan())
+            sf.write.assert_not_called()
+            self.assertFalse(self.output.exists())
+
+    def test_neutts_rejects_qwen_options_instead_of_ignoring_them(self):
+        self.prepare_neutts()
+        for option in (dict(max_tokens=4096), dict(temperature=.4), dict(top_p=.8), dict(top_k=10)):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, 'Qwen'):
+                self.plan(**option)
+        self.config["generation"]["temperature"] = .4
+        self.save_config()
+        with self.assertRaisesRegex(ValueError, 'Qwen'):
+            self.plan()
 
 
 class FakeQwenTokenizer:

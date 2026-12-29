@@ -76,10 +76,10 @@ def main():
     window_starts(1, args.window, args.stride)
     config_path = Path(args.config or default_voice_config()).resolve()
     config = json.loads(config_path.read_text())
+    if config.get('engine', 'mlx') != 'mlx':
+        raise ValueError('This optional diagnostic currently uses the local MLX Qwen speaker encoder')
     text = local_path(config['reference_text_file'], config_path.parent, 'reference_text_file')
     plan = prepare_plan(config_path, text, output.with_suffix('.unused.wav'), mode='continuous')
-    if plan.engine != 'mlx':
-        raise ValueError('This optional diagnostic currently uses the local MLX Qwen speaker encoder')
     os.environ['HF_HUB_OFFLINE'] = '1'
     os.environ['TRANSFORMERS_OFFLINE'] = '1'
     with open(os.devnull, 'w') as quiet, redirect_stdout(quiet), redirect_stderr(quiet):

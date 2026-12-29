@@ -141,7 +141,7 @@ def verify_voice(doc, base, *, protected_paths=None):
         raise ValueError('Synthesized lines need generation reports')
     for report in reports:
         data = json.loads((base / report).read_text())
-        if data['voice_identity']['reference_audio_sha256'] != reference_hash:
+        if data.get('voice_identity', {}).get('reference_audio_sha256') != reference_hash:
             raise ValueError(f'Generated speech used a different reference: {report}')
     if mode == 'authorized_alternative':
         if not voice.get('user_request', '').strip():

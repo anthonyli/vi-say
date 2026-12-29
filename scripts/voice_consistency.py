@@ -29,7 +29,7 @@ def reference_identity(model, reference_audio, reference_text):
     """Pin actual weights/tokenizer/config contents, not merely a model name."""
     model = Path(model).resolve()
     files = sorted(p for p in model.rglob('*') if p.is_file()
-                   and p.suffix in {'.safetensors', '.json', '.txt', '.model', '.tiktoken', '.npz'}
+                   and p.suffix in {'.safetensors', '.gguf', '.json', '.txt', '.model', '.tiktoken', '.npz'}
                    and not any(part.startswith('.') for part in p.relative_to(model).parts))
     manifest = {str(p.relative_to(model)): file_digest(p) for p in files}
     return {

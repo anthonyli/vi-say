@@ -1,28 +1,63 @@
 # 本地配音后端
 
-语言、音色与听感偏好由 [声音节点](../common/voice.md) 维护。本页只说明配置、环境和合成接口；字幕接入见 [captions.md](../common/captions.md)。工具不下载模型、不调用云端语音服务，也不自动切换音色。
+语言、音色与听感偏好见[声音节点](../common/voice.md)，字幕接入见[字幕与时间对齐](../common/captions.md)。安装技能和运行合成脚本均不会自动下载模型。
+
+## 首次选择配音模型
+
+在**制作项目根目录**运行 `python3 "$SKILL_DIR/scripts/tts_setup.py"`。这里的 `SKILL_DIR` 是安装的 vi-say 目录。该检查只用 Python 3.10+ 标准库，不联网、不写配置。
+
+- `reuse` 表示已有模型选择。优先沿用 `private/voice/fixed-voice.json` 绑定的配置，其次是 `private/voice/voice-preferences.json`。旧配置未写 `engine` 时仍按千问 MLX 处理。装有多个模型也不切换。用户本次已明确指定模型或音色配置时，遵从本次选择，不覆盖原配置。
+- `repair` 表示已有配置或模型需要修复。告知缺少什么，保留原选择。需要补下载且用户还没授权时先询问。
+- `ask` 时，在对话中按 `choices` 给出当前平台可用的选项和大小，预选 `default`。模型的 `available` 为 true 时标明已下载，系统朗读的 `available` 表示本机有可用命令。用户已指定的共享模型也可复用。没有受支持的后端时说明原因，不引导下载不兼容的模型。
+
+下面是 Apple Silicon Mac 首次使用时的提问示例。
+
+> 你想用哪种方式配音？
+>
+> 1. **NeuTTS Mini 1（默认）**，约 128 MB，含声音克隆，CPU 即可运行。
+> 2. **千问 Qwen3-TTS**，约 2.33 GB，使用 1.7B 4-bit 版。
+> 3. **不下载，使用系统默认语音**。由电脑直接朗读，无需录音或声音克隆。
+
+用户确认推荐项时按预选模型准备。用户说“不下载”或“使用系统默认语音”时直接走下面的免下载流程。没有答复时等待，不安装依赖或下载权重。无需新配音的任务跳过。这里由 Agent 提问，`production.py init` 只创建项目文件。
+
+## 不下载时使用系统默认语音
+
+直接运行 `python3 "$SKILL_DIR/scripts/tts_setup.py" --no-download`。不安装依赖、不下载权重、不切换云服务，也不把任务改成无声预览。
+
+- 已有可用的默认配音配置时，用原来的环境、模型和声音继续生成。配置损坏、缺少模型或固定音色校验失败时，说明缺少的资源，保留原选择。
+- 没有配音配置时，`system-default` 使用本机当前默认朗读声音和语速。macOS 调用系统 `say`，Linux 使用已安装的 `espeak-ng` 或 `espeak` 的默认声音。先试读目标语言，朗读命令缺失或无法朗读时说明原因，请用户指定已有的可用语音。不要擅自改用其他音色。
+- 系统朗读不克隆真人，不需要提供录音、参考转写或模型。若只在本次使用，直接执行下方命令。首次初始化选择长期使用系统朗读时，在尚未配置的项目中把 `{"backend":"local","engine":"system-default"}` 保存到 `private/voice/voice-preferences.json`。禁止覆盖已有配置或音色锁。
+
+```sh
+python3 "$SKILL_DIR/scripts/local_voice.py" --no-download --text work/episode/spoken.txt --output work/episode/narration.wav --check-only
+python3 "$SKILL_DIR/scripts/local_voice.py" --no-download --text work/episode/spoken.txt --output work/episode/narration.wav
+```
+
+以上命令适用于系统朗读。在已有配音环境中，继续使用对应的 Python 或启动脚本。`--no-download` 只在项目没有配置时启用系统朗读，保留已有选择的优先级。指定原说话人补录仍需核对原声和授权，不能用系统朗读冒充。
 
 ## 选择后端
 
-| 环境 | 配置 engine | 参考模型与依赖 |
-|---|---|---|
-| Apple Silicon Mac | mlx（默认） | mlx-audio 0.5.7、Qwen3-TTS Base 4-bit 本地目录 |
-| Linux x86_64 CPU | qwen-pytorch-cpu | Python 3.12、匹配的 CPU PyTorch／torchaudio、官方 Qwen Base |
+| 选择 | 参考环境 | 配置 engine | 模型文件大小 |
+|---|---|---|---|
+| [NeuTTS Mini 1](#neutts-mini-1) | Apple Silicon Mac、Linux x86_64 / ARM64 | `neutts-mini` | 中文 CPU 约 128 MB，含克隆编码器 |
+| [千问 1.7B 4-bit](#mac-mlx) | Apple Silicon Mac | `mlx` | 约 2.33 GB |
+| [千问 0.6B](#linux-cpu) | Linux x86_64 CPU | `qwen-pytorch-cpu` | 约 2.51 GB |
+| [系统默认语音](#不下载时使用系统默认语音) | 无配音配置时使用本机朗读 | `system-default` | 无需下载 |
 
-这些是当前实现的参考环境，不保证其他平台无需适配。配音模型默认下载到当前制作项目的 `private/models/`，与项目一起迁移或清理；依赖和声音也在制作项目准备，不进入技能分发包。首次安装与下载按当前任务授权准备；用户明确选择共享已有模型时，通过配置文件的相对路径或项目内软链接引用，不强制复制或重新下载。
+以下模型准备步骤仅适用于选择 NeuTTS 或千问的用户。只执行选中的一组命令。大小不含运行环境。权重放在制作项目的 `private/models/`，可通过相对路径或项目内软链接复用已有模型。将选择写到该项目的声音配置中，后续沿用。保留其他项目和已锁定的音色。没有授权参考时可以只准备模型并记录 `engine` 与 `preferred_voice.model`，等参考和转写齐备再合成。模型、声音和配置都不进技能包。
 
 ## 授权声音与配置
 
-在制作项目 `private/voice/` 保存清晰单人 PCM WAV、准确参考转写和 `voice-preferences.json`。配置路径相对配置文件解析；模型指向该项目已有目录。例如：
+在制作项目 `private/voice/` 保存清晰单人 PCM WAV、准确参考转写和 `voice-preferences.json`。配置路径相对配置文件解析；模型指向该项目已有目录。下面是新项目的配置示例。
 
 ```json
 {
   "backend": "local",
-  "engine": "mlx",
+  "engine": "neutts-mini",
   "reference_audio": "reference.wav",
   "reference_text_file": "reference.txt",
   "consent": {"authorized": false, "speaker": "self", "scope": "local_narration"},
-  "preferred_voice": {"model": "../models/Qwen3-TTS-12Hz-1.7B-Base-4bit"}
+  "preferred_voice": {"model": "../models/NeuTTS-Mini-1"}
 }
 ```
 
@@ -35,22 +70,46 @@
 固定音色时，先明确选择已有授权参考并创建项目默认配置记录，后续默认调用复用这一选择：
 
 ```sh
-python scripts/select_voice.py --voice-root private/voice --voice female --output private/voice/fixed-voice.json
-python scripts/select_voice.py --voice-root private/voice --output work/episode/voice-selection.json --print-config
+python3 "$SKILL_DIR/scripts/select_voice.py" --voice-root private/voice --voice female --output private/voice/fixed-voice.json
+python3 "$SKILL_DIR/scripts/select_voice.py" --voice-root private/voice --output work/episode/voice-selection.json --print-config
 ```
 
-`fixed-voice.json` 是长期必要配置，引用的参考或配置改变时拒绝继续，不回退成其他声音。每期记录仍写 `work/`。没有项目固定记录时保留旧版随机选择行为；用户明确要求随机时可用 `--voice random`，随机只在一期开始时执行一次。例如：
+`fixed-voice.json` 是长期必要配置，引用的参考或配置改变时拒绝继续，不回退成其他声音。每期记录仍写 `work/`。没有项目固定记录时保留旧版随机选择行为；用户明确要求随机时可用 `--voice random`，随机只在一期开始时执行一次。下例的 `TTS_PYTHON` 指所选配音环境的 Python，千问 Linux CPU 另按下方启动脚本执行。
 
 ```sh
-VOICE_CONFIG="$(.venv/bin/python "$SKILL_DIR/scripts/select_voice.py" --voice-root private/voice --voice random --output work/episode/voice-selection.json --print-config)"
-.venv/bin/python "$SKILL_DIR/scripts/local_voice.py" --config "$VOICE_CONFIG" --text work/episode/spoken.txt --output work/episode/narration.wav
+VOICE_CONFIG="$(python3 "$SKILL_DIR/scripts/select_voice.py" --voice-root private/voice --voice random --output work/episode/voice-selection.json --print-config)"
+"$TTS_PYTHON" "$SKILL_DIR/scripts/local_voice.py" --config "$VOICE_CONFIG" --text work/episode/spoken.txt --output work/episode/narration.wav
 ```
 
 `--voice male` 或 `--voice female` 可明确指定；其他音色使用自己的目录名。随机池只包含当前制作项目中已配置且已有授权的音色。正文、补录和片尾复用同一个选择文件；已有文件不会重新抽取，音色配置、参考音频或转写改变时会拒绝复用。新一期使用新的选择文件。选择文件只固定参考配置，不锁定每次生成的实际音色，也不代表合成或听审通过。跨调用补录/择段时按 [声音节点](../common/voice.md) 核对最终声线连续性。
 
 不指定 `--config` 时优先校验并读取 `private/voice/fixed-voice.json` 所绑定的配置；没有固定记录时兼容读取 `private/voice/voice-preferences.json`。多音色项目也可将后者设为某个音色配置的项目内软链接；软链接漂移不会覆盖已固定的项目选择。显式 `--config` 用于用户有意选择其他已授权配置。
 
+## NeuTTS Mini 1
+
+使用独立环境。从官方首次下载需要用户在[模型页](https://huggingface.co/neuphonic/neutts-mini-1)同意许可并在本地登录 Hugging Face。不要在对话或配置中记录令牌。已有完整权重时跳过登录和下载。确认 [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE) 的商用条件适用于本次用途。若无访问权，说明原因，可复用用户提供的本地副本，不自行切换来源或模型。
+
+```sh
+python3.12 -m venv .cache/venvs/neutts
+.cache/venvs/neutts/bin/python -m pip install "neutts==2.0.1"
+.cache/venvs/neutts/bin/hf download neuphonic/neutts-mini-1 \
+  config.json LICENSE THIRD_PARTY_NOTICES.md SHA256SUMS \
+  neutts-backbone-q8_0.gguf neutts-decoder-q8_0.gguf neutts-voice-encoder-q8_0.gguf \
+  --local-dir private/models/NeuTTS-Mini-1
+```
+
+核对三个 GGUF 的 SHA-256 与 `SHA256SUMS`。中文无需日语词典或苹果加速权重。用上面的 `neutts-mini` 配置和已授权的单声道参考录音，建议 5 至 8 秒，最长 20 秒。先校验配置，通过后再试音。
+
+```sh
+.cache/venvs/neutts/bin/python "$SKILL_DIR/scripts/local_voice.py" --text work/episode/spoken.txt --output work/episode/narration.wav --check-only
+.cache/venvs/neutts/bin/python "$SKILL_DIR/scripts/local_voice.py" --text work/episode/spoken.txt --output work/episode/narration.wav
+```
+
+脚本在本机用 CPU 合成，关闭匿名统计，复用同一份克隆音色。默认 `anchored`，按完整句子分段，每段最多 90 个字符。单次上限 30 秒，达到上限时缩短语义段重新生成。可设 `seed`，不要复制千问的采样和 token 参数。通过此入口生成的是 WAV 和合成记录，字幕仍需对齐最终音轨。
+
 ## Mac MLX
+
+选择千问时配置 `"engine": "mlx"`，将 `preferred_voice.model` 设为 `../models/Qwen3-TTS-12Hz-1.7B-Base-4bit`（相对 `private/voice/`）。
 
 先进入当前制作项目根目录，再准备隔离环境和本地权重。以下下载命令显式指定项目内目录：
 
@@ -118,13 +177,14 @@ python3 -m venv .venv
 
 配置 engine 为 `qwen-pytorch-cpu`，模型指向官方 `Qwen/Qwen3-TTS-12Hz-0.6B-Base` 的完整本地目录（包含 `speech_tokenizer/`）。参考版本与来源在 [运行清单](../runtime/cloud-runtime-manifest.json)，额外依赖在 [requirements](../runtime/cloud-cpu-requirements.txt)。这些资源用于重建 CPU 参考环境，不参与每次推理。
 
-以下从技能根目录运行，创建隔离环境；模型和声音仍放在制作项目：
+以下从制作项目根目录运行，使用技能中的依赖清单。配置路径为 `../models/Qwen3-TTS-12Hz-0.6B-Base`（相对 `private/voice/`）。
 
 ```sh
 python3.12 -m venv .venv-cloud-tts
 .venv-cloud-tts/bin/python -m pip install torch==2.9.1+cpu torchaudio==2.9.1+cpu --index-url https://download.pytorch.org/whl/cpu
-.venv-cloud-tts/bin/python -m pip install -r references/runtime/cloud-cpu-requirements.txt
+.venv-cloud-tts/bin/python -m pip install -r "$SKILL_DIR/references/runtime/cloud-cpu-requirements.txt"
 .venv-cloud-tts/bin/python -c 'import torch,torchaudio; assert torch.__version__ == torchaudio.__version__ == "2.9.1+cpu"'
+.venv-cloud-tts/bin/hf download Qwen/Qwen3-TTS-12Hz-0.6B-Base --local-dir private/models/Qwen3-TTS-12Hz-0.6B-Base
 ```
 
 依赖解析若换掉 CPU 包，先恢复匹配的 CPU 版本再运行，不通过安装 CUDA 解决。后端采用 CPU float32、eager attention 和四线程。
@@ -132,7 +192,7 @@ python3.12 -m venv .venv-cloud-tts
 必须使用 `run_cpu_voice.sh` 启动，它在 Python 初始化前设置官方 `ORT_DISABLE_TELEMETRY=1` 与 HF 离线标志；CPU 后端拒绝缺少该设置的直接调用。保留后端的 API 禁用作为补充。旧的仅在导入后调用禁用 API 的方式曾仍尝试遥测连接，不再作为操作路径。
 
 ```sh
-PYTHON=.venv-cloud-tts/bin/python scripts/run_cpu_voice.sh --segments --config PROJECT/private/voice/voice-preferences.json --text PROJECT/narration.txt --output-dir PROJECT/work/voice-segments
+PYTHON=.venv-cloud-tts/bin/python "$SKILL_DIR/scripts/run_cpu_voice.sh" --segments --config private/voice/voice-preferences.json --text work/episode/spoken.txt --output-dir work/episode/voice-segments
 ```
 
 CPU 长稿用空行分隔完整语义段落，每段最多 120 字符。进程中断后确认旧进程退出并检查锁，再用相同输入加 `--resume`。脚本先核对已有段落的编号、输入指纹和 WAV，确认有段落需要生成时才加载一次模型，并限制生成 token。删减稿件后，目录里多出的编号 WAV 或 JSON 会阻止续跑。保留旧文件，改用新目录。两个写进程不能共用输出目录。
