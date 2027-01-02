@@ -4,7 +4,7 @@ description: 制作或修订城市人文片、GitHub 项目介绍、产品演示
 license: Apache-2.0
 metadata:
   author: Anthony Li
-  version: "0.0.22"
+  version: "0.0.23"
 ---
 
 # vi-say
@@ -44,5 +44,5 @@ metadata:
 - 脚本路径相对本技能目录。单期资料、[实际提示词](references/tools/production.md#调用时保存提示词)和成品留在制作项目。新配音只用授权声音，换声或改稿后按最终音轨重新对齐字幕、口型与动作。
 - 完整项目开工时登记[交付清单](references/tools/delivery-check.md)。默认先交可播放的 HTML，确认当前版本后再出成片和配套物。明确跳过前审或只要预览时按约定执行。
 - 有旁白的自媒体正式交付运行 `python scripts/production.py check-delivery <正式清单> --handoff`。说明实际看过、听过和未检查的部分，内部状态留在交付说明。交付和归档默认提供文件或目录链接，只有用户明确要求 ZIP 时才打包。
-- 归档优先保留能独立离线播放的同版 HTML，核验后省去重复的整片 MP4。按[归档命令](references/tools/archiving.md)校验并自动清理本项目在 `work/` 和 `outputs/` 下的入口，不留软链接。
+- [归档](references/tools/archiving.md)沿用实际交付版本号，编号版用 `archive init --version vN`，单文件播放入口放在 `archive/<日期>/<项目>/vN/index.html`。同版离线 HTML 核验后省去重复整片 MP4。清理本项目在 `work/` 和 `outputs/` 下的入口，不留软链接。
 - 按本期材料区分作者经历、用户对具体版本的认可和实际发布。发布须有明确授权，记录发布状态时注明依据。

@@ -11,7 +11,9 @@ python scripts/production.py archive init demo --output .cache/archive/demo.json
 python scripts/production.py archive schema
 ```
 
-`init` 默认盘点同名的 `work/demo`、`outputs/demo`。历史日期有依据时传 `--date YYYY-MM-DD`，无法核实时传 `--unknown-date`。用户已明确认可某一成片时，同时传 `--approved-video` 指向盘点内的原视频和 `--approval-quote` 记录原话。仅认可预览、海报或创意时不要绑定整片。实际发布状态另凭平台记录填写。
+`init` 默认盘点同名的 `work/demo`、`outputs/demo`。有交付版本号时在上述命令加 `--version v7`，用实际交付号替换示例。历史日期有依据时传 `--date YYYY-MM-DD`，无法核实时传 `--unknown-date`。用户已明确认可某一成片时，同时传 `--approved-video` 指向盘点内的原视频和 `--approval-quote` 记录原话。仅认可预览、海报或创意时不要绑定整片。实际发布状态另凭平台记录填写。
+
+指定 `--version v7` 时，单文件播放页在清单中填 `"to":"index.html"`，`kind` 填 `preview`，其余交付路径也从版本目录起算。计划自动把成品、替代视频的入口和交付包放到 `v7/`，已填的同版前缀不会重复。提示词保留在项目根的 `提示词/`，私有资源去向不变。校验项目根和 `v7/` 两份清单，作品总览、日期页和系列足迹都应能直接定位该版本。没有交付编号、或需要在同一项目保留多版时，省略该选项，按原结构显式列出路径。
 
 根据盘点和 `schema` 填清单。每个归档项目使用独立清单。
 
@@ -56,6 +58,8 @@ python scripts/production.py archive init demo --source work/demo-stage --output
 ```
 
 `init` 将未选作交付源的同名实目录列入 `private_sources`。核对计划中的 `private_moves`，执行时原目录会在同一文件系统内移到 `private/archives/<日期>/<项目>/`，保留原来的相对层级。私有树内的链接须为同批转存目录之间或内部的有效相对链接。先处理跨目录依赖。原始录屏和其他私有材料只留本机，不进交付包。
+
+若用户指定清掉本期工程和原片，优先直接盘点两个项目目录，将核对过的过程文件列入 `discard`。使用中转目录时，`omitted_mp4` 只影响正式归档，仍要检查 `private_moves` 中是否带着原片。归档校验和[城市建模复用检查](../common/archiving.md#选择保留版本)通过后，对照原计划核对转存文件和外部引用，仅在授权范围内清掉本期副本，另记实际留存结果。
 
 根目录下的 `work/<项目>` 或 `outputs/<项目>` 本身是软链接时，工具只登记链接本身，不从目标取材。归档需要目标中的内容时，先独立核实并暂存。清理不修改链接目标。
 

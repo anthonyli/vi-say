@@ -222,6 +222,52 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(archive.run_plan(self.root,plan)['status'],'complete')
         self.assertEqual(list((self.root/'.cache/archive/staging').iterdir()),[])
 
+    def test_numbered_delivery_uses_original_html_and_nested_checksums(self):
+        page = b'<main>offline</main>'
+        self.put('outputs/demo/v7/index.html', page)
+        self.put('outputs/demo/v8/index.html', b'unselected draft')
+        draft = self.draft('--version', 'V7')
+        draft['files'] = [
+            {'source': 'outputs/demo/v7/index.html', 'kind': 'preview', 'to': 'index.html'},
+            {**self.spec['files'][1], 'to': 'v7/copy.txt'},
+        ]
+        draft['html_replaces'] = [dict(source='outputs/demo/final.mp4', entry='index.html', verification='offline V7')]
+        draft['discard'] = self.spec['discard'] + ['outputs/demo/v8/index.html']
+        plan = archive.make_plan(self.root, draft)
+        self.assertEqual(draft['files'][0]['to'], 'index.html')
+        self.assertEqual(plan['spec']['html_replaces'][0]['entry'], 'v7/index.html')
+        archive.run_plan(self.root, plan)
+        folder = self.destination()
+        self.assertEqual(set(archive.verify_folder(folder/'v7')), {'copy.txt', 'index.html'})
+        self.assertEqual(set(archive.verify_folder(folder)),
+                         {'README.md', 'v7/SHA256SUMS.txt', 'v7/copy.txt', 'v7/index.html'})
+        self.assertEqual((folder/'v7/index.html').read_bytes(), page)
+        self.assertIn('(v7/index.html)', (folder/'README.md').read_text())
+        self.assertEqual(archive.run_plan(self.root, plan)['status'], 'already_complete')
+
+    def test_versioned_bundle_and_private_resource_paths(self):
+        self.put('work/demo/font.ttf', b'font')
+        self.spec.update(version='v3', resources=[dict(source='work/demo/font.ttf', to='.cache/fonts/font.ttf')])
+        plan = self.plan()
+        self.assertEqual(plan['resources'][0]['to'], '.cache/fonts/font.ttf')
+        archive.run_plan(self.root, plan)
+        with zipfile.ZipFile(self.destination()/'v3/delivery.zip') as bundle:
+            self.assertEqual(bundle.read('v3/copy.txt'), b'publication copy')
+
+    def test_version_conflicts_rejected_before_writes(self):
+        for invalid in ['../test','v0','v01','unknown',7]:
+            with self.subTest(version=invalid), self.assertRaises(ValueError):
+                archive.make_plan(self.root, dict(self.spec, version=invalid))
+        self.spec['version'] = 'v7'
+        for to in ('v6/video.mp4', 'v7/SHA256SUMS.txt'):
+            self.spec['files'][0]['to'] = to
+            with self.assertRaises(ValueError):
+                self.plan()
+        self.spec['files'][0].update(source='outputs/demo/v6/index.html', kind='preview', to='index.html')
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            self.plan()
+        self.assertFalse(self.destination().exists())
+
     def test_preview_keeps_each_relative_path_independent_of_video_deduplication(self):
         self.put('outputs/demo/index.html', b'<script src="player.js"></script>')
         self.put('outputs/demo/player.js', b'const clips = ["media/a.mp4", "media/b.mp4"];')

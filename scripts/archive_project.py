@@ -52,6 +52,7 @@ def manifest_schema():
     mapping = {'source': text, 'to': text, 'member': text}
     properties = {
         'schema': {'enum': [1, 2]}, 'project': text,
+        'version': {'type': 'string', 'pattern': '^v[1-9][0-9]*$'},
         'date': {'type': 'string', 'pattern': r'^(日期待核对|[0-9]{4}-[0-9]{2}-[0-9]{2})$'},
         'summary': text, 'sources': array(text), 'private_sources': array(text),
         'html_replaces': array(fields({'source': text, 'entry': text, 'verification': text},
@@ -177,11 +178,51 @@ def cleanup_plan(root, spec):
     return entries
 
 
+def versioned_spec(spec):
+    """Keep the selected delivery number. Resolve relative destinations once, before sealing the plan."""
+    if not isinstance(spec, dict) or 'version' not in spec:
+        return spec
+    version = spec['version']
+    require(isinstance(version, str) and re.fullmatch(r'v[1-9][0-9]*', version),
+            'Use the actual delivery version, e.g. v7')
+
+    def target(name):
+        path = relative(name)
+        first = path.parts[0]
+        if re.fullmatch(r'[vV][0-9]+', first):
+            require(first == version and len(path.parts) > 1, f'Conflicting archive version: {name}')
+            return name
+        return f'{version}/{name}'
+
+    files = []
+    for row in spec['files']:
+        if row.get('kind') == 'prompt':
+            files.append(row)
+            continue
+        if row.get('kind') in {'video', 'preview'}:
+            source = relative(row.get('member', row['source']))
+            if source.name == 'index.html' or row['kind'] == 'video':
+                parent = source.parent.name
+                require(not re.fullmatch(r'[vV][0-9]+', parent) or parent.lower() == version,
+                        f'Selected source does not match {version}: {source}')
+        files.append({**row, 'to': target(row['to'])})
+    result = {**spec, 'files': files}
+    if 'html_replaces' in spec:
+        result['html_replaces'] = [{**r, 'entry': target(r['entry'])} for r in spec['html_replaces']]
+    if 'packages' in spec:
+        mapping = {before['to']: after['to'] for before, after in zip(spec['files'], files)}
+        result['packages'] = [{**p, 'to': target(p['to']), 'files': [mapping.get(f, f) for f in p['files']]}
+                              for p in spec['packages']]
+    return result
+
+
 def validate_spec(root, spec):
     require(isinstance(spec, dict) and spec.get('schema') in (1, 2), 'Expected archive schema 1 or 2')
     unknown = set(spec) - manifest_schema()['properties'].keys()
     require(not unknown, f'Unknown archive fields: {sorted(unknown)}')
     require(len(relative(spec['project']).parts) == 1, 'project must be one directory name')
+    if 'version' in spec:
+        require(spec == versioned_spec(spec), 'Delivery paths must match the selected version')
     day = spec['date']
     if day != '日期待核对':
         require(isinstance(day, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', day), 'Use YYYY-MM-DD or 日期待核对')
@@ -241,6 +282,12 @@ def validate_spec(root, spec):
         destinations.append(p.as_posix())
     require(len(destinations) == len(set(destinations)), 'Archive destination collision')
     all_destinations = destinations + list(RESERVED)
+    if 'version' in spec:
+        version = spec['version']
+        require(any(d.startswith(version + '/') for d in file_destinations), 'No versioned deliverables')
+        checksum = f'{version}/SHA256SUMS.txt'
+        require(checksum not in destinations, 'The version checksum is generated')
+        all_destinations.append(checksum)
     require(not any(a != b and b.startswith(a + '/') for a in all_destinations for b in all_destinations), 'Archive file/directory collision')
     return local(root, f"archive/{day}/{spec['project']}")
 
@@ -417,6 +464,7 @@ def verified_replacements(root, spec, snapshot, files):
 
 def make_plan(root, spec, *, allow_existing=False, plan_schema=PLAN_SCHEMA):
     root = Path(root).resolve()
+    spec = versioned_spec(spec)
     destination = validate_spec(root, spec)
     require(allow_existing or not destination.exists(), f'Archive already exists; never overwrite: {destination}')
     snapshot = inventory(root, spec['sources'])
@@ -760,6 +808,11 @@ def run_plan(root, plan):
                 copy_verified(root, row, local(root, row['to']))
             spec = plan['spec']
             index = f"# {spec['project']}\n\n{spec['summary'].strip()}\n\n归档日期：{spec['date']}\n\n"
+            if 'version' in spec:
+                version = spec['version']
+                entry = f'{version}/index.html'
+                if any(row['to'] == entry for row in plan['files']):
+                    index += f'[打开 {version.upper()}]({entry})\n\n'
             if 'approval' in spec:
                 approval = spec['approval']
                 selected = next(row['to'] for row in spec['files'] if row['source'] == approval['source']
@@ -791,6 +844,13 @@ def run_plan(root, plan):
             expected = {r['to']: {k: r[k] for k in ('size', 'sha256')} for r in plan['files']}
             for name in ['README.md'] + [p['to'] for p in spec.get('packages', [])]:
                 expected[name] = file_info(local(target, name))
+            if 'version' in spec:
+                prefix = spec['version'] + '/'
+                checksum = prefix + 'SHA256SUMS.txt'
+                content = ''.join(f"{expected[n]['sha256']}  {n[len(prefix):]}\n"
+                                  for n in sorted(expected) if n.startswith(prefix))
+                write_new(local(target, checksum), content, staging)
+                expected[checksum] = file_info(local(target, checksum))
             write_new(target/'SHA256SUMS.txt', ''.join(f"{expected[n]['sha256']}  {n}\n" for n in sorted(expected)), staging)
             require(verify_folder(target) == expected, 'Archive verification failed')
             verify_sources(root, plan)
@@ -844,6 +904,7 @@ def main(argv=None, *, prog=None):
     dates.add_argument('--unknown-date', action='store_const', const='日期待核对', dest='date',
                        help='Historical episode whose date cannot be verified')
     init.add_argument('--output', required=True)
+    init.add_argument('--version', type=str.lower, help='Final delivery number, e.g. v7. Keeps deliverables under v7/')
     init.add_argument('--approved-video', metavar='SOURCE', help='File that the user confirmed; pair with --approval-quote')
     init.add_argument('--approval-quote', metavar='TEXT', help='Exact words for this version of --approved-video')
     mode = init.add_mutually_exclusive_group()
@@ -872,13 +933,15 @@ def main(argv=None, *, prog=None):
         require(sources, 'No matching projects; specify --source work/<project> or outputs/<project>')
         draft = {'schema':1 if args.legacy else 2,'project':args.project,'date':args.date,'summary':'', 'sources':sources,
                  'files':[],'resources':[],'discard':[],'packages':[], 'html_replaces':[]}
+        if args.version is not None:
+            draft['version'] = args.version
         retained = [name for name in folders if name not in sources]
         if retained:
             draft['private_sources'] = retained
         if args.no_prompts_reason:
             draft['no_prompt_reason'] = args.no_prompts_reason
         # Validate scope before walking. Empty choices are intentional in a draft.
-        validate_spec(root, {**draft,'summary':'draft','files':[{'source':sources[0]+'/draft.txt','to':'稿件/draft.txt','kind':'script'}]})
+        validate_spec(root, versioned_spec({**draft,'summary':'draft','files':[{'source':sources[0]+'/draft.txt','to':'稿件/draft.txt','kind':'script'}]}))
         draft['_inventory'] = inventory(root, sources)
         if args.approved_video is not None or args.approval_quote is not None:
             require(args.approved_video and args.approval_quote and args.approval_quote.strip(),
