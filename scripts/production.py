@@ -315,6 +315,16 @@ def main():
     a.add_argument('plan', type=Path)
     a.add_argument('draft', type=Path, help='JSON with captions containing id and text')
     sub.add_parser('city-model', help='Generate a street or close-up GLB from reusable building parts')
+    a = sub.add_parser('city-quality', help='核对单文件城市片的路线、讲解、区域切换和看样记录')
+    a.add_argument('html', type=Path)
+    a.add_argument('--report', type=Path, help='新建看样单 JSON')
+    a.add_argument('--review', type=Path, help='本版实看实听后填写的看样单')
+    a.add_argument('--handoff', action='store_true', help='缺少本版看样记录时返回失败')
+    a = sub.add_parser('city-extract-models', help='Recover embedded GLBs and their camera poses from an offline city HTML')
+    a.add_argument('html', type=Path)
+    a.add_argument('--output-dir', required=True, type=Path)
+    from city_start import add_commands
+    add_commands(sub)
     a = sub.add_parser('city-plan', help='Create a new full 3D episode with the current coverage, cue and route fields')
     a.add_argument('city')
     a.add_argument('--memory',action='store_true',help='Include an author-supplied memory and a later callback')
@@ -374,6 +384,13 @@ def main():
     sub.add_parser('archive',help='Archive deliverables from a reusable manifest; see archive --help')
     a=sub.add_parser('catalog',help='List implemented effects, parameters and validated templates');a.add_argument('--json',action='store_true')
     args=ap.parse_args()
+    if args.command == 'city-quality':
+        from city_quality import run
+        return run(args)
+    if args.command == 'city-extract-models':
+        from city_extract import extract
+        print(json.dumps(extract(args.html, args.output_dir), ensure_ascii=False))
+        return
     if args.command == 'city-supplement':
         from city_production import supplement
         supplement(args.script, args.additions, args.output)
@@ -412,6 +429,13 @@ def main():
     if args.command == 'city-poster':
         from city_poster import prepare as city_poster
         print(json.dumps(city_poster(args.project, args.brief, args.ratio), ensure_ascii=False))
+        return
+    if args.command in ('city-start','city-direct','city-register'):
+        from city_start import run
+        try:
+            print(run(args))
+        except (RuntimeError, IndexError, AttributeError) as exc:
+            raise ValueError('请核对城市资料、分镜和声音环境 ' + str(exc)) from exc
         return
     if args.command == 'city-plan':
         from city_plan import create

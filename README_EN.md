@@ -58,7 +58,7 @@ Provide the information you already have. The bundled style supplies defaults, s
 | Video type | Example request |
 |---|---|
 | [Recorded video](references/routes/recorded.md) | Use $vi-say to edit [recording path]. Keep the original voice and continuous screen actions. Remove filler words and highlight key steps. |
-| [City story](references/routes/city-story.md) | Use $vi-say to tell the story of [city] through [neighborhood], connecting its history to everyday life. |
+| [City story](references/routes/city-story.md) | Use $vi-say to introduce [city]. The [city workflow](references/tools/city-start.md) starts from a name and builds a narrated 3D tour with a district selector. [Plan a walk and check each stop](references/tools/city-quality.md) without a previous film. Automatic map lookup covers supported Chinese cities. |
 | [GitHub project](references/routes/github.md) | Use $vi-say to introduce [repository URL] to developers. Show the real interface and explain who benefits. |
 | [Product demonstration](references/routes/product.md) | Use $vi-say to show how to complete [task] in [product], including the entry point and result. |
 | [Promotional video](references/routes/promotional.md) | Use $vi-say to create a 30-second homepage loop for [brand] with no narration. Make the message clear with sound off. |

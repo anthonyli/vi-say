@@ -132,13 +132,15 @@ def create(
                 route['stops'].append(dict(stop, cue=anchor))
                 plan['shots'].append(dict(cue=anchor, map='local'))
             plan['terms'] = [s['label'] for s in stops]
-    series = series or Path(__file__).resolve().parents[1] / 'private/city-series'
-    reference = series / '镜头参照.json'
-    if reference.is_file():
-        plan['series_reference'] = os.path.relpath(reference, directory)
-    for key, source in [('footprints', series / '足迹.json'), ('country', series / '共用地形/全国.json')]:
-        if source.is_file() and not (directory / mapping[key]).exists():
-            mapping[key] = os.path.relpath(source, directory)
+    # A global installation can serve several authors. Never import a different
+    # author's ledger just because the skill checkout happens to contain it.
+    if series is not None:
+        reference = series / '镜头参照.json'
+        if reference.is_file():
+            plan['series_reference'] = os.path.relpath(reference, directory)
+        for key, source in [('footprints', series / '足迹.json'), ('country', series / '共用地形/全国.json')]:
+            if source.is_file() and not (directory / mapping[key]).exists():
+                mapping[key] = os.path.relpath(source, directory)
     if mapping['footprints'] == '足迹.json' and not (directory / '足迹.json').exists():
         files['足迹.json'] = []
     cues = [

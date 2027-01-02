@@ -1,10 +1,10 @@
 ---
 name: vi-say
-description: 制作或修订城市人文片、GitHub 项目介绍、产品演示、官网与品牌宣传片、文章解读、知识动画、案例复盘和播客精华，精剪原声录屏或为无声素材配音。支持首次配音模型选择、有声 HTML 前审、字幕、三比例海报、视频发布文案及 vi-say 项目归档。
+description: 给出一个城市名即可制作三维城市介绍或家乡人文片。制作或修订 GitHub 项目介绍、产品演示、官网与品牌宣传片、文章解读、知识动画、案例复盘和播客精华，精剪原声录屏或为无声素材配音。支持首次配音模型选择、有声 HTML 前审、字幕、三比例海报、视频发布文案及 vi-say 项目归档。
 license: Apache-2.0
 metadata:
   author: Anthony Li
-  version: "0.0.25"
+  version: "0.0.26"
 ---
 
 # vi-say
@@ -22,7 +22,7 @@ metadata:
 | 视频类型 | 用户想看到什么 |
 |---|---|
 | [录屏精剪与素材配音](references/routes/recorded.md) | 剪现有视频、删口头禅、加提示，或给无声录屏配音。先看画面、听原片。 |
-| [城市人文片](references/routes/city-story.md) | 使用 [city-plan](references/tools/city-production.md#配音前核对完整稿) 建项，按本城实物尺寸[生成模型](references/tools/city-production.md#按尺寸生成地标)。按行程讲清历史、人物、饮食与今天的生活。默认交互式[单文件 HTML](references/tools/city-live.md)，明确需要视频时再导出。 |
+| [城市人文片](references/routes/city-story.md) | 只给城市名时，按[独立建项](references/tools/city-start.md)运行 `city-start`。按[带第一次来的人走进这座城](references/tools/city-quality.md)选路，先从高处认城，再落到街口，跟着当地人做一件事。把历史、人物、吃食和今天的生活讲成一路的见闻，讲清核心再收尾，不限定片长。按实物尺寸[建模](references/tools/city-production.md#按尺寸生成地标)，沿道路和航道[编排车船](references/tools/city-traffic.md)。用 `city-direct` 核对转场和旁白。完整片经 `city-quality` 逐站、逐区核对并实看实听后交[单文件有声 HTML](references/tools/city-live.md)。明确要视频时，从同一版 [HTML 导出正片并检查闪动](references/tools/city-live.md#从单文件导出成片)。 |
 | [GitHub 项目介绍](references/routes/github.md) | 介绍开源项目的价值、用法与适用人群，展示真实界面，标明当日 Star 数。 |
 | [产品演示与教程](references/routes/product.md) | 跟着真实界面完成一件事，看清操作与结果。 |
 | [官网与品牌宣传片](references/routes/promotional.md) | 为主页、品牌或新品做短片，突出一个卖点和下一步行动，可无口播。可选[掌机、像素和机械按键动效](references/tools/promo-motion.md)。 |

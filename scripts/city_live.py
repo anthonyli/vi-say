@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 from city_live_assets import Store, audio_track, guide_fragment, json_script
 from city_roam import read_glb
@@ -308,6 +309,11 @@ def build_live(source, media, model, plan, base, tmp, output, aligned):
     stats = dict(summary(doc), bytes=(dest / 'index.html').stat().st_size,
                  models=sum(name.endswith('.glb') for name in store.index),
                  resources=len(store.index), shared_bytes=store.saved)
+    if doc.get('scope') == 'full':
+        from city_quality import inspect_html
+        stats['quality'] = inspect_html(dest / 'index.html')
+        if stats['quality']['errors']:
+            print('本版可供前审，交付前请修正城市前审核对.json 中的问题。', file=sys.stderr)
     (dest / '城市前审核对.json').write_text(json.dumps(stats, ensure_ascii=False, indent=2) + '\n',
                                              encoding='utf-8')
     # Readable copies are supplementary. The player needs only index.html.

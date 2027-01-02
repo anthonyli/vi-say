@@ -52,7 +52,7 @@ Codex 的项目级技能也可放在制作项目的 `.agents/skills/vi-say/`。�
 | 视频类型 | 可直接使用的提示词（替换方括号内容） |
 |---|---|
 | [录屏精剪与素材配音](references/routes/recorded.md) | 使用 $vi-say 剪辑 [本地视频路径]。保留原声和连续操作，删掉口头禅，加重点提示。 |
-| [城市人文片](references/routes/city-story.md) | 使用 $vi-say 讲讲 [城市]，从 [街区] 说起，串起当地历史和今天的生活。 |
+| [城市人文片](references/routes/city-story.md) | 使用 $vi-say 做一部 [城市名] 的城市介绍。只给城市名，[助手会取材、建模并制作可切换区县的有声 HTML](references/tools/city-start.md)。跟着当地人走一段路，从街口的一件事认识这座城。[选路、试讲与实测](references/tools/city-quality.md)无需旧片。 |
 | [GitHub 项目介绍](references/routes/github.md) | 使用 $vi-say 介绍 [仓库地址]，面向开发者，结合真实界面讲清解决的问题、用法和适用人群。 |
 | [产品演示与教程](references/routes/product.md) | 使用 $vi-say 演示怎样用 [产品官网] 完成 [任务]，展示入口、实际操作和结果。 |
 | [官网与品牌宣传片](references/routes/promotional.md) | 使用 $vi-say 为 [品牌] 做一条 30 秒的主页循环短片，无口播，静音也要看得懂。 |
