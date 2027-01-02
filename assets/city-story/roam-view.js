@@ -73,9 +73,19 @@ function custom() {
 }
 function paint() {
   const s = shots[k];
-  stop.value = aerial() || opts.feature ? '' : routes[s.station] ?? '';
+  // A model's station is the point where the route resumes. It may be
+  // miles away from the scene currently being inspected.
+  const representative = modelIndex.get(s.model);
+  stop.value = aerial() || opts.feature || representative != null ? '' : routes[s.station] ?? '';
   const whole = s.region || opts.view === 0;
-  detail.value = modelIndex.get(s.model) ?? '';
+  // A single GLB may contain several named places. Keep one menu entry
+  // per file, but identify the actual view when linked to a different shot.
+  const alternate = !opts.feature && representative != null && s.label && s.label !== shots[representative].label;
+  const prompt = detail.options[0];
+  const label = alternate ? s.label : '细看模型';
+  if (prompt.text !== label) prompt.text = label;
+  prompt.hidden = !!alternate;
+  detail.value = alternate || opts.feature ? '' : representative ?? '';
   stop.hidden = whole;
   detail.hidden = whole || !models.length;
   district.hidden = !whole;
@@ -89,7 +99,6 @@ function paint() {
   $('#orbit').hidden = !aerial();
   $('#feature').hidden = !aerial() || featured < 0;
   if (opts.feature) {
-    detail.value = '';
     run.textContent = running ? '暂停' : frame >= s.last - 1 ? '重看' : '播放';
   }
   else if (!running) run.textContent = aerial() ? '沿街漫游' : '开始漫游';

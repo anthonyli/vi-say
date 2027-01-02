@@ -165,14 +165,40 @@ def read_glb(src):
     return doc
 
 
+def glb_id(src):
+    with src.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()[:16]
+
+
+def source_glbs(assets):
+    """Count supplied geometry once, before the street and district maps are baked."""
+    unique = {}
+    street = None
+    for src, target in assets.items():
+        if target == 'street.glb':
+            street = src
+        elif target.startswith(('detail-', 'site-')) and target.endswith('.glb'):
+            # Both offline filenames already carry the same content ID.
+            key = (src.stat().st_size, target.partition('-')[2].removesuffix('.glb'))
+            unique.setdefault(key, src.name)
+    if street is not None:
+        size = street.stat().st_size
+        # The fixed street filename has no hash. Read it only for a possible copy.
+        digest = glb_id(street) if any(n == size for n, _ in unique) else None
+        unique[size, digest] = street.name
+    items = [dict(name=name, bytes=size) for (size, _), name in unique.items()]
+    items.sort(key=lambda item: (-item['bytes'], item['name']))
+    return dict(unique_files=len(items), unique_bytes=sum(item['bytes'] for item in items),
+                largest=items[:5], generated_street_excluded=street is None)
+
+
 def attach(entry, shot, base, assets, starts, fps):
     src = (base / entry['model']).resolve(strict=True)
     glb = read_glb(src)
     if 'height_check' in entry:
         shot['height_check'] = measure(src, glb, entry['height_check'])
     if src not in assets:
-        with src.open('rb') as stream:
-            assets[src] = 'detail-' + hashlib.file_digest(stream, 'sha256').hexdigest()[:16] + '.glb'
+        assets[src] = 'detail-' + glb_id(src) + '.glb'
     shot['model'] = assets[src]
     attach_camera(entry, shot, starts, fps)
     if 'featured_view' in entry:
@@ -183,6 +209,10 @@ def attach(entry, shot, base, assets, starts, fps):
             raise ValueError('featured_view 需要地标或场景的两个机位')
         attach_camera(dict(poses=view['poses']), {}, starts, fps)
         shot['featuredView'] = dict(label=view['label'].strip(), poses=view['poses'])
+    if 'tabletop' in entry:
+        if type(entry['tabletop']) is not bool:
+            raise ValueError('tabletop 需要布尔值')
+        shot['tabletop'] = entry['tabletop']
     if 'outdoor' in entry and type(entry['outdoor']) is not bool:
         raise ValueError('outdoor 需要布尔值')
     if entry.get('outdoor') or 'water_y' in entry:
@@ -441,8 +471,7 @@ def street_models(spec, directory, terrain, assets):
             unit = terrain.get('metresPerUnit', 1 if spec.get('metric') else 5)
             item['height_check'] = measure(src, doc, site['height_check'], scale * unit)
         if src not in assets:
-            with src.open('rb') as f:
-                assets[src] = 'site-' + hashlib.file_digest(f, 'sha256').hexdigest()[:16] + '.glb'
+            assets[src] = 'site-' + glb_id(src) + '.glb'
         result.append(dict(item, file=assets[src]))
     return result
 
@@ -499,6 +528,8 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
     labels = ['全市', corridor, '地标细看']
     if not isinstance(corridor, str) or not corridor.strip() or len(corridor) > 8:
         raise ValueError('corridor 须为 1–8 字的本地路线名称')
+    if type(spec.get('film_view_switch', True)) is not bool:
+        raise ValueError('film_view_switch 需要布尔值')
     city = config['series'][-1]
     t = model['terrain']
     if 'streetscape' in t and type(t['streetscape']) is not bool:
@@ -647,6 +678,7 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
     report['roam'] = dict(
         legs=len(stops) - 1,
         street_models=len(model['streetModels']),
+        source_glbs=source_glbs(assets),
         site_joins=joins,
         height_checks=[
             dict(label=item['label'], **item['height_check'])
@@ -676,6 +708,7 @@ def compile_roam(plan, spec, model, shots, config, base, assets, report, fps, cu
         city=city['name'],
         english=city.get('nameEn', ''),
         labels=labels,
+        **({'filmViewSwitch': False} if spec.get('film_view_switch') is False else {}),
         width=t['w'],
         height=t['h'],
         landmarks=landmarks,

@@ -76,13 +76,15 @@ def storyboard(plan, rows, ids):
         raise ValueError('请在沿途正文的特色镜头或前一镜讲到它。入口用简称时请用 featured_view.mention 对应原文')
 
 
-def architecture(spec, shots, *, proof=False):
+def architecture(spec, shots, *, proof=False, live=False):
     """Require an actual placed landmark and at least one calibrated close-up."""
     if not spec.get('city_glb') and not spec.get('street_models'):
         raise ValueError('主城缺地标，请用 street_models 把本城建筑放回街区，或提供已配准的 city_glb')
     body = shots[next(i for i, s in enumerate(shots) if s.get('map') == 'local') + 1:]
-    heroes = [s for s in body if s.get('model') and 'cycles' in s]
+    heroes = [s for s in body if s.get('model') and (s.get('poses') if live else 'cycles' in s)]
     if not heroes:
+        if live:
+            raise ValueError('至少一处当地建筑需要独立模型和起止机位')
         raise ValueError('至少一处当地建筑需要独立模型、起止机位和 cycles 精渲')
     sites = spec.get('street_models', [])
     def placed(shot):
@@ -98,11 +100,11 @@ def architecture(spec, shots, *, proof=False):
 
     buildings = [s for s in heroes if placed(s)]
     if not buildings:
-        raise ValueError('精渲近景缺少街区地标，请在建筑镜头的 landmark 填写街区里的建筑名称')
+        raise ValueError('近景缺少街区地标，请在建筑镜头的 landmark 填写街区里的建筑名称')
     if not any(s.get('height_check') or text(s.get('scale_note')) for s in buildings):
         raise ValueError('重点近景需要 height_check 校高，查不到尺寸时用 scale_note 写明比例依据与示意范围')
     for s in heroes:
-        if settings(s['cycles'])['width'] < 1920 and not proof:
+        if not live and settings(s['cycles'])['width'] < 1920 and not proof:
             raise ValueError('完整片的建筑近景需以至少 1920 像素宽渲染，低分辨率试镜请使用 --cycles-proof')
     return dict(standard=STANDARD, feature=next(s['featured_view']['label'] for s in body if 'featured_view' in s),
                 buildings=[s.get('label') for s in buildings],

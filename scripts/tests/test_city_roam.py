@@ -307,6 +307,18 @@ class RoamRules(unittest.TestCase):
         write(f, dict(plan, allow_stills=True))
         check_city_script(f, self.root / '对齐字幕.json')
 
+    def test_film_view_switch_requires_a_boolean(self):
+        f = episode(self.root)
+        route = self.root / '路线模型.json'
+        spec = read(route)
+        for invalid in [None, 0, 'false']:
+            write(route, dict(spec, film_view_switch=invalid))
+            with self.assertRaisesRegex(ValueError, 'film_view_switch'):
+                build_review(f, None, check_only=True)
+        for enabled in (True, False):
+            write(route, dict(spec, film_view_switch=enabled))
+            self.assertTrue(build_review(f, None, check_only=True)['roam'])
+
     def test_registered_sites_use_terrain_coordinates_and_deduplicate_geometry(self):
         f = episode(self.root)
         model = tetrahedron(self.root / 'site.glb', 5)
@@ -328,6 +340,36 @@ class RoamRules(unittest.TestCase):
                        dict(clearance_m=-.1), dict(clearance_m=True), dict(clearance_m=math.inf)]:
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, '街区地标'):
                 street_models(dict(street_models=[dict(site, **change)]), self.root, terrain, assets)
+
+    def test_preflight_counts_only_unique_glb_sources_across_roles(self):
+        f = episode(self.root)
+        plan = read(f)
+        route = self.root / '路线模型.json'
+        spec = read(route)
+        models = [self.root / s['model'] for s in plan['match_cut'] + plan['shots'] if 'model' in s]
+        copy = self.root / '副本.glb'
+        copy.write_bytes(models[0].read_bytes())
+        site = self.root / '建筑.glb'
+        tetrahedron(site, 3.141592653589793)
+        tetrahedron(self.root / '未使用.glb', 10)
+        entry = dict(label='测试', xz=[20, 20], scale=1, credit='测试', rights='original')
+        write(route, dict(spec, street_models=[dict(entry, model=p.name) for p in (site, copy)]))
+        summary = build_review(f, None, check_only=True)['roam']['source_glbs']
+        total = sum(p.stat().st_size for p in models)
+        self.assertTrue(summary['generated_street_excluded'])
+        self.assertEqual(summary['unique_files'], len(models) + 1)
+        self.assertEqual(summary['unique_bytes'], total + site.stat().st_size)
+        self.assertEqual(len(summary['largest']), 5)
+        self.assertEqual(summary['largest'][0], dict(name=site.name, bytes=site.stat().st_size))
+        self.assertTrue(all(Path(row['name']).name == row['name'] for row in summary['largest']))
+
+        for street, extra in [(copy, 0), (site, site.stat().st_size)]:
+            with self.subTest(city_glb=street.name):
+                write(route, dict(spec, city_glb=street.name))
+                summary = build_review(f, None, check_only=True)['roam']['source_glbs']
+                self.assertFalse(summary['generated_street_excluded'])
+                self.assertEqual(summary['unique_bytes'], total + extra)
+                self.assertEqual(summary['unique_files'], len(models) + bool(extra))
 
     def test_height_uses_ground_datum_and_parent_transforms_not_scene_span(self):
         file = self.root / 'site.glb'
@@ -472,7 +514,10 @@ class RoamRules(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '起止机位'):
             report()
         aerial['poses'] = [[30, 1, 30, 0, .68, 114], [20, 1, 20, .16, .72, 80]]
-        self.assertEqual(report(), generated)
+        custom = report()
+        self.assertEqual(custom.pop('source_glbs')['unique_files'],
+                         generated.pop('source_glbs')['unique_files'] + 1)
+        self.assertEqual(custom, generated)
         plan['shots'].insert(index + 1, dict(start=11.5, map='region', role='overview'))
         with self.assertRaisesRegex(ValueError, '一个镜头'):
             report()
@@ -828,7 +873,7 @@ class RoamRules(unittest.TestCase):
         )
         write(f, dict(read(f), route3d='vector/路线模型.json'))
         self.assertIn('平面示意', read(inputs / '路线模型.json')['attribution'])
-        edition = build_review(f, self.root / 'review').parent
+        edition = build_review(f, self.root / 'review', bake_video=True).parent
         self.assertTrue(check(edition / 'delivery.json')['complete'])
         stats = read(edition / '城市前审核对.json')
         self.assertEqual(stats['audio']['cues'], 10)

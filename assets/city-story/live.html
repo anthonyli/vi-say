@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>{{TITLE}}</title>
+<style>{{CSS}}</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3.6Q6 2.3 7.4 3.1L21 11.1Q22.4 12 21 12.9L7.4 20.9Q6 21.7 6 20.4Z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4.3" d="M7.7 5v14m8.6-14v14"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.1"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9.7 9.7 0 0 1 10 3a9.3 9.3 0 1 0 11 11Z"/></symbol>
+  <symbol id="rotate" viewBox="0 0 24 24"><path d="M6.4 15.8C.2 14.1.2 9.3 7 7.8c5-1.3 15-.1 15 4.2 0 2.8-4.4 4.7-10 4.7M15 13l-3.5 3.7L15 20"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M12 22s7-7.6 7-13a7 7 0 1 0-14 0c0 5.4 7 13 7 13Z"/><circle cx="12" cy="9" r="2.3"/></symbol>
+  <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8.3 8.3 0 1 1 1 7M4 4v6h6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v6m0-10v.1"/></symbol>
+</svg>
+<main id="player" data-preview="synced-playback" data-roam="true" data-mode="film">
+  <audio preload="auto"></audio>
+  <header class="tour-bar">
+    <strong id="series"></strong>
+    <button type="button" data-start-tour>路线漫游</button>
+    <a id="explore" href="#overview">城市全景 <span aria-hidden="true">↗</span></a>
+  </header>
+  <h1>{{TITLE}}</h1>
+  <div id="screen" class="stage">
+    <div id="stage" role="group" aria-label="三维画面">
+      <canvas id="landscape" aria-label="三维场景" width="1920" height="1080"></canvas>
+      <canvas id="ink" width="1920" height="1080"></canvas>
+      <div id="flight" hidden>
+        <canvas id="land" data-national-map="3d"></canvas>
+        <canvas id="arc" width="1920" height="1080"></canvas>
+      </div>
+      <div id="wash"></div>
+      <div id="title"><h1></h1><p></p><button id="story" hidden></button></div>
+      <div id="word"></div>
+      <div id="roll" hidden><small></small><strong></strong></div>
+      <div id="captions" lang="zh-CN"><div id="zh"></div><div id="en" lang="en"></div></div>
+    </div>
+    <button type="button" class="play" id="screen-play" hidden>播放</button>
+    <div class="tour-tabs" hidden></div>
+    <button type="button" class="inspect" hidden>旋转查看</button>
+    <button type="button" id="exit-expanded">退出全屏</button>
+    <div id="tray-top" class="float">
+      <button id="book" class="glass" data-icon="list" hidden>导览</button>
+      <button id="listen-area" class="glass" data-icon="play" hidden>听这段</button>
+      <button id="back-film" class="glass" data-icon="back">返回影片</button>
+    </div>
+    <section class="float" id="tour">
+      <nav aria-label="景别">
+        <button data-tab="city">全市</button>
+        <button data-tab="overview">主城</button>
+        <button data-tab="route">沿途</button>
+        <button data-tab="model">细看</button>
+      </nav>
+      <div id="choices">
+        <button id="prev" data-icon="left" aria-label="上一个"></button>
+        <div class="pick" id="locations"><span class="picked"></span><select aria-label="选择地点"></select></div>
+        <button id="next" data-icon="right" aria-label="下一个"></button>
+      </div>
+      <div id="tools">
+        <button id="run" data-icon="rotate" aria-label="环绕"></button>
+        <button id="shift" data-icon="moon" aria-label="夜景"></button>
+        <button id="labels" data-icon="pin" aria-label="隐藏地名" aria-pressed="true"></button>
+        <button id="reset-view" data-icon="reset" aria-label="复位"></button>
+        <button id="details" data-icon="info" aria-label="取景说明"></button>
+        <button id="tour-full" data-icon="expand" aria-label="全屏"></button>
+      </div>
+    </section>
+    <div id="status" role="status">正在准备画面和声音</div>
+  </div>
+  <div id="timeline"></div>
+  <footer id="extras">
+    <button type="button" id="guide" hidden>导览</button>
+    <button type="button" id="subtitles" title="中英字幕" aria-label="切换字幕">中英</button>
+  </footer>
+  <dialog id="credits"><button id="close-credits" aria-label="关闭">×</button><h2></h2><p></p><div></div>
+    <footer hidden><a target="_blank" rel="noopener noreferrer"></a><button data-icon="play">听相关片段</button></footer>
+  </dialog>
+  <dialog id="reader" aria-label="城市导览"><button class="glass" data-icon="back" autofocus>返回</button><article></article></dialog>
+  <noscript>请用支持 WebGL 的浏览器打开，并允许此文件运行 JavaScript。</noscript>
+</main>
+<script>window.viSayPreview={{DATA}}</script>
+{{PARTS}}
+<script>
+try {
+{{PROGRAM}}
+} catch (error) {
+  const status = document.getElementById('status');
+  status.className = 'error';
+  status.hidden = false;
+  status.textContent = /webgl|context/i.test(String(error))
+    ? '无法打开三维画面。请在支持 WebGL 2 的浏览器中启用硬件加速，再打开此文件。'
+    : '播放器未能启动。请确认文件已完整保存，再用新版浏览器打开。';
+  console.error(error);
+}
+</script>
+</body>
+</html>

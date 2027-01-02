@@ -62,11 +62,13 @@ python scripts/production.py city-review 本期/本期.json --tour-preview 本�
 python scripts/production.py city-review 本期/本期.json --output-dir 本期/前审
 ```
 
-新完整片用第三条命令就会先生成[静音试逛](../../scripts/city_tour.py)，在终端提示入口后继续精渲。此时把入口发给用户。第二条用于提前单独试逛，指定新目录。试逛沿用对齐后的本期模型、路线和机位，WebGL 实时显示，无需 Blender，不占前审版号。它会检查桌面和手机交互，实渲三件物体的三个入镜帧、两个出镜帧核对弧线。重跑时按输入、播放代码和成品文件校验值复用计划旁的 `互动试逛`。素材变化或文件损坏会另存编号目录。
+新三维漫游用第一条预检，再用第三条直接生成[单文件有声 HTML](city-live.md)。浏览器按旁白时间实时画地图、模型和片尾。这个过程不生成分镜视频和整片 MP4。将编号目录里的 `index.html` 单独复制到空目录，改成城市名实播。顶层 `index.html` 只负责定位最新版。
 
-新计划打开试逛先看[主城俯瞰](#进城全景和特色场景)。拖动转向，滚轮或双指缩放，点地标看近景。可用 `index.html?frame=整数帧号` 直达三维镜头。旧计划没有进城全景时，试逛先找首站的 Cycles 特写，从镜头中段进入，找不到就从首站街区进入。
+第二条只在需要提前看模型时使用。[静音试逛](../../scripts/city_tour.py)指定新目录，不占前审版号。新计划打开后先看[主城俯瞰](#进城全景和特色场景)，拖动转向，滚轮或双指缩放。试逛页用 `index.html?frame=整数帧号`，有声单文件用 `index.html#frame-整数帧号`。
 
-精渲前检查可用空间，按试帧大小和总帧数估算缓存，再给成片、模型和系统交换空间留余量。完成一段后更新剩余时间估计。空间或内存紧张时串行渲染与合成，接续已校验的帧。向用户说明哪些版本已经能看，哪些仍在生成。
+有声版用 `#overview` 看主城，`#city` 看区县，`#route-站号` 看沿途，`#model-镜头序号` 看实物。序号从 0 开始。不同机位可指向同一模型。检查一次上一站、下一站、切换日夜和返回影片。
+
+实时单文件可[直接出片](city-live.md#从单文件导出成片)。需要沿用逐镜预渲染时，再在第三条命令后加 `--bake-video`。这条兼容路径沿用静音试逛和逐镜预渲染，先检查可用空间，再按试帧估算缓存与用时，另留成片和交换空间。视频版会依赖共享资源。需要保留的旧版本和链接不要清理。
 
 打开生成的 `vN/index.html` 看影片和三维漫游。配音、双语字幕及本期实物模型使用相同的分句编号。地形与路线见[三维路线](#三维路线离线全景与图片转场)。续改和出片见[连续修订与成片](#连续修订与成片)。
 
@@ -79,6 +81,8 @@ python scripts/production.py city-review 本期/本期.json --output-dir 本期/
 星空地图上不同坐标的站点共用简称 `shortLabel` 时，改用完整站名 `label` 分别标注。全名仍重名时，请给各站设置可区分的名称。重访同一坐标保留行程顺序，地图只画一个站点标记。
 
 在 `match_cut` 依次配置三件不同的本地 GLB、名称、机位与口播句 `shape_1`、`shape_2`、`shape_3`。留足全国地图至少三秒，三句依次在下一镜之前开始。按 1280 × 720 计算，飞弧两端是 (100,460) 和 (1180,460)，弧顶在 (640,232)。第一件实物从这个轮廓开始。另两个接点写在 `match_arcs`，每项为 `[半宽, 弧顶纵坐标, 两端纵坐标]`，水平中心都是 640。用模型和相机对齐实物轮廓，[轮廓检测](../../assets/city-story/flight-geometry.mjs)取加字前的首尾帧，检查结果见 `运镜.json` 的 `contour`。没有分句锚点的旧计划仍按原帧长倒推。
+
+[圆缘机位工具](../../scripts/city_arc_fit.py)按模型半径和圆心位置拟合一个机位，填入 `poses` 的起点或终点。例如 `python scripts/city_arc_fit.py --plane xz --radius .32 --level .12 --pitch 1.5` 俯看圆心在 (0, .12, 0) 的水平圆缘，可加 `--yaw`，角度用弧度。正视圆心在 (0, 0, .12) 的竖直圆缘时改用 `--plane xy --level .12`，省去两角。默认对齐全国飞弧，接下一件实物时给两边同一组 `--arc 半宽 弧顶纵坐标 两端纵坐标`。拟合只计算几何，遮挡和边缘对比度仍用实渲帧核对。
 
 [地图编排](../../scripts/city_production.py)从系列足迹旁的同名 `.geojson` 或本期 `regions` 按 `properties.adcode` 读取历站的市界。本期口播提到的地方和行政范围要与实际年代相符。平台发布状态单独记录。
 
@@ -96,13 +100,15 @@ python scripts/city_captions.py aligned.json --audio final.wav --output subtitle
 
 ## 三维路线、离线全景与图片转场
 
-[路线编译器](../../scripts/city_roam.py)把街区、沿路跟拍、实物近景和轮廓衔接编入同一部影片。[离线播放器](../../assets/city-story/roam-view.js)负责交互。片中自动走完全程，HTML 还可以停下来转动模型，返回原处继续播放。
+[路线编译器](../../scripts/city_roam.py)把街区、沿路跟拍、实物近景和轮廓衔接编入同一部影片。[单文件播放器](../../assets/city-story/live-player.js)按音轨走完全程，可以随时转动模型、回到原处继续播放。旧预渲染版使用[原播放器](../../assets/city-story/roam-view.js)。
 
-完整漫游默认 `allow_stills: false`。口播预检和实际构建均检查独立的 `image` 镜头。明确需要保留照片的版本在本期计划设 `allow_stills: true`。明确需要独立视频时设 `allow_video: true`。地形纹理、模型贴图和渲染缓存可以照常使用。
+完整漫游默认 `allow_stills: false`。口播预检和实际构建均检查独立的 `image` 镜头。实时单文件用地形和模型镜头，可以内嵌纹理与图文导览。若明确要求沿用旧版外部素材，改走 `--bake-video` 路径，按实际需要在计划中设 `allow_stills: true` 或 `allow_video: true`。
 
 ### 进城全景和特色场景
 
 `city-plan` 在三件实物切换之后、首站 `map: local` 之前放一镜 `{"cue":"region","map":"region","role":"overview"}`。这一镜用本期 `street.glb` 俯瞰主城。[相机](../../assets/city-story/roam-camera.mjs)按站点密集的城区取景，避免远郊单站把主城缩得过小。只写 `map: region` 的旧镜头仍显示区县。
+
+若片中正上方的切换栏挡住了塔尖、匾额或山脊，可在 `路线模型.json` 里加 `"film_view_switch": false`。影片保留地名、路线和字幕，互动全景仍可切换视角。省略此项时沿用原有画面。
 
 单独建了远景模型时，在同一镜保留 `cue` 和 `role`，将 `map` 换成 `model` 指向本期 GLB，登记 `label`、`credit` 和使用依据，填写首尾 `poses`。全片只设一镜进城全景。远景模型须与街区共用原点、朝向与比例尺。需要从俯瞰连续下降时，把全景的末机位原样填作相邻街区的首机位。两镜都写明 `poses`，核对昼夜和建筑轮廓。机位吻合时，影片在街区镜头开头短暂叠化，最长约一秒。机位字段见[街区建模](#街区建模与-blender-抽帧)。
 
@@ -117,7 +123,7 @@ python scripts/city_captions.py aligned.json --audio final.wav --output subtitle
 }
 ```
 
-两处机位控制互动场景的起点和终点，沿用原镜头时长和模型动画，影片保留自身运镜。全景与片头轮廓镜头不设置此入口。检查 `城市全景.html#overview` 能看到主城、环绕和区县入口，`#feature` 能进入已配置的场景，暂停、拖动和重看都有效。试逛用同样的片段标识接在 `index.html` 后。从有声影片中段点“城市全景”，换站后点“返回影片”，核对回到离开影片时的帧。
+两处机位控制互动场景的起点和终点，沿用原镜头时长和模型动画，影片保留自身运镜。全景与片头轮廓镜头不设置此入口。单文件版检查 `index.html#overview` 能看到主城、环绕和区县入口，用 `#feature-镜头序号` 看已配置的特色场景。旧版静音试逛仍用 `#feature`。从有声影片中段点“城市全景”，换站后点“返回影片”，核对回到离开影片时的帧。
 
 ### 街区建模与 Blender 抽帧
 
@@ -156,7 +162,7 @@ python scripts/production.py city-model "$work/models/hall.json" --detail close 
 
 - [收褶面点](../../scripts/city_kit_bun.py) 用 `pleated_bun`。按实物填最宽处直径 `diameter`、总高 `height` 和褶数 `pleats`（6 至 24）。先俯看收口，再用相同尺寸另建一份 `flipped: true`，切到翻面后的焦底。做蒸点设 `pan_fried: false`。两面都能落在桌上，默认近景从俯视转到斜侧，可沿桌沿检查接触和褶纹。
 
-- [双头渡船](../../scripts/city_ferry.py) 用 `ferry`，船头朝 +X，水线中心在原点。按船长 `length`、船宽 `width`、水线至甲板高 `deck_height`、水线处相对甲板的宽度收分 `taper`（0.04 至 0.28）建模。可调栏高 `rail_height`、驾驶室长度 `cabin_length`、驾驶室所在侧 `cabin_side`（1 为 +Z，−1 为 −Z）及每侧护舷数 `fenders`。静态模型含两端跳板。要沿航道行驶，在街区建模脚本中将 `ferry_meshes` 的各部件绑定至同一个运动编号，指定 `body: "ship"`，用场景单位填写船长。
+- [双头渡船](../../scripts/city_ferry.py) 用 `ferry`，船头朝 +X，水线中心在原点。按船长 `length`、船宽 `width`、水线至甲板高 `deck_height`、水线处相对甲板的宽度收分 `taper`（0.04 至 0.28）建模。可调栏高 `rail_height`、驾驶室长度 `cabin_length`、驾驶室所在侧 `cabin_side`（1 为 +Z，−1 为 −Z）及每侧护舷数 `fenders`。静态模型含两端跳板。要沿航道行驶，在街区建模脚本中将 `ferry_meshes` 的各部件绑定至[同一个运动编号](city-traffic.md#绑定运动顶点)，指定 `body: "ship"`，用场景单位填写船长。
 
 以上构件的尺寸都用米，Y 向上，除单独标明的朝向和基点外，正面朝 +Z，基点在底部投影中心。默认 `street` 放在路线的 `street_models`，`close` 放在独立镜头的 `model`，镜头 `landmark` 对应地标的 `label`。用同一基点和朝向衔接。按实际地形换算 `scale`，参见[地标校高](#建筑近景与-cycles)。生成结果给出字节数、三角面数和模型顶高，实物高度另查依据。
 
@@ -165,6 +171,8 @@ python scripts/production.py city-model "$work/models/hall.json" --detail close 
 在 JSON 顶层加 `"artwork": "cover.png"`，路径相对配置文件。PNG 或 JPEG 会按原字节嵌入 GLB，先转正图案、核对授权并清除敏感元数据。保留 `colors.Print` 的白色可避免偏色。省略图案可先试尺寸。运行 `python scripts/production.py city-model panel.json --detail close --output panel.glb` 生成带倒角的近景版，默认街景版为直边。
 
 自建模型时也让图案和底色共用一个面，直接给该面赋 UV，四角与侧壁接合。移除图案下面多余的盖板，避免近乎重叠的两层在推近时交替闪现。用最终机位连播，核对字向、边缘和底色。
+
+制作前看 `city-review --check-only` 返回的 `roam.source_glbs`。按内容去重后的文件数和总字节数是 `unique_files`、`unique_bytes`，`largest` 列出最大的五个源模型。若 `generated_street_excluded` 为真且未另配 `realtime.scene`，街区还要生成。这里只统计原路线的输入模型，最终单文件大小另查。大模型先核对重复网格、远处瓦垄和贴图分辨率，按同一机位复测画面与体积。
 
 扩展构件时，优先使用[通用几何与导出](../../scripts/city_geometry.py)。新增类型在 `city_model.MODELS` 登记参数示例、生成函数和颜色表，保留 `Landmark` 根节点及可选的部件名。运行仓库的 `scripts/tests/test_city_model.py` 测试，所有登记的示例都会用两个景别生成并检查尺度和文件大小。再为本期改进补一个使用不同尺寸的测试，避免把单期特征固化在生成器里。
 
@@ -246,13 +254,15 @@ const glb = await new GLTFExporter().parseAsync(scene, { binary: true, animation
 
 ### 建筑近景与 Cycles
 
-新完整片将至少一栋本城建筑放回街区，给它安排有尺度依据的 Cycles 近景。近景的 `landmark` 填 `street_models` 中对应的地标名，同模型或镜头名已含地标名时可省略。外接 `city_glb` 时填写该建筑名。优先用 `height_check` 实测，查不到尺寸时用 `scale_note` 说明依据和示意范围。成片近景宽度至少 1920 像素，低分辨率试镜用 `--cycles-proof`。
+遇到檐下全黑或远景和主体挤在一起时，可在镜头的 `cycles` 里加 `"sky_strength": 1.3, "haze_start": 120, "haze_end": 850`。前者用 Blender 的世界背景节点控制环境补光，取值 0 到 20。后两项按相机到物体的距离设置空气透视，单位和场景一致，米制模型直接填米。近端从零起，远端必须更远。两项同时填写或同时省略。互动全景沿用该模型的空气透视距离，换镜头时优先用当前设置。天空材质命名为 `sky`，避免天空本身再次着色。先看近处的砖缝、树叶镂空和远处楼群，再决定强度。旧计划省略新参数时保留原光照。
+
+新完整片将至少一栋本地建筑放回街区，为它安排有尺度依据的独立模型近景，填写起止 `poses`。近景的 `landmark` 填 `street_models` 中对应的地标名，同模型或镜头名已含地标名时可省略。外接 `city_glb` 时填写该建筑名。优先用 `height_check` 校高，查不到尺寸时用 `scale_note` 说明依据和示意范围。实时 HTML 直接渲染模型。只有启用视频预渲染时，才要求 Cycles 建筑近景至少 1920 像素宽。低分辨率试镜可用 `--cycles-proof`。
 
 1. 用同一份地标几何制作街区版与近景版，保留朝向与落地基点。近景 GLB 按米建模，Y 轴向上，地面在 Y=0。对有可靠尺寸的建筑，在 `street_models` 条目和独立镜头内分别填 `"height_check": {"node": "MainHall", "height_m": 18.2, "tolerance_m": 0.15}`。示例数字随建筑替换。[校高](../../scripts/city_scale.py)读取当前场景、父子变换与实际引用的顶点。选择唯一的静态主体节点。省略节点名会量整个场景，含树木或天空的模型应指定节点。街区还会乘上 `scale` 和 `metresPerUnit`。用 `--check-only` 查看 `roam.height_checks`，再对照资料核查檐高、楼层、面宽和比例。
 2. 街区的 `map: local` 镜头用两组 `poses`，下一镜为独立 GLB 且已给起止机位。要对接同一立面，在前一镜填 `"join_next": {"label": "正殿", "origin": [0, 0, 0]}`。`label` 对应唯一的街区地标，`origin` 是该地标基点在下一镜中的位置。编译器按街区偏航角、倍率与地面高程反推前一镜末帧，保留起点及中途机位。用 `roam.site_joins` 对照交接位置。对接 Cycles 近景时，保留街区跟随机位约 0.36 秒，逐渐过渡到同机位的近景光照。额外旋转应先统一到两份模型上。
 3. [街道材质](../../assets/city-story/street-surfaces.mjs)将屋面、砖缝、玻璃、透光窗、车道和树叶纹理内嵌到市区 GLB。用 `city-plan --streets` 新建的地形数据默认启用 `streetscape: true`，补绘示意性人行道、墙脚铺地和停放车辆。墙脚铺地选择街区近处的规整外墙，避开水岸和已划出留空范围的地标。[墙面遮蔽](../../assets/city-story/street-occlusion.mjs)按近处建筑的高度、朝向和间距估计外墙可见的天空范围。写入第二组纹理坐标，单独控制环境光。Blender 物理渲染依靠实际几何遮挡计算。现场已有精确模型时可设为 `false`。用地标条目的 `clearance_m` 留出入口周边半径，单位为米。[生成器](../../assets/city-story/street-curb.mjs)避开已知建筑、树、路口和水面。从空中推到平视，沿着门槛、墙脚和屋脊观察。近处地面若被低分辨率底图糊成一片，按道路边线和邻房位置补齐石板、排水、院墙或树池，保留出入口。在取材说明标注补绘。自制地标的点光源、聚光灯节点或发光材质可用 glTF 的 `extras.nightOnly: true`，在街区的日景关闭发光，夜景恢复原值。
 4. 独立 GLB 镜头用 `outdoor: true` 打开室外阴影。水平水面可加 `water_y` 表示模型中的水面高度，水面单独成网格，材质名含 `water`、`水面`、`河水` 或 `江水`。实时预览用[镜像相机](../../assets/city-story/water-pass.mjs)和裁切面计算倒影，Cycles 使用模型本身的材质与光照。逐帧检查遮挡、波纹与运动物体的影子。
-5. 重点建筑近景在独立 GLB 镜头上填写下面的配置。明确给出起止 `poses`，可用 `moves` 增加中途机位。该选项仅用于独立模型，全市、街区飞行和开头对弧另走各自的渲染流程。
+5. 另做 Cycles 试镜或视频预渲染时，在独立 GLB 镜头上填写下面的配置。明确给出起止 `poses`，可用 `moves` 增加中途机位。该选项仅用于独立模型，全市、街区飞行和开头对弧另走各自的渲染流程。
 
 ```json
 {
@@ -275,19 +285,21 @@ python scripts/production.py city-review "$plan/本期.json" --cycles-proof "$wo
 
 `frames.json` 记录各镜头的首帧、中点、转折和尾帧，按全片从 0 计数。先检查光向、檐下暗部、贴地、玻璃反光和运动连续性，再做正常有声前审。夜景同看试帧、全景和字幕版的门口行人及台阶。影片只在底部 28% 逐渐加深底色，夜景比白天更浅，互动全景不加底部遮罩。原始帧清楚而字幕版太暗时，先检查[画面叠层](../../assets/city-story/roam-stage.js)，避免提亮整栋建筑。`width` 为 16 的倍数，画幅 16:9，`samples` 为每像素采样数。低采样可先看机位，细纹闪动或暗部噪点应增加采样并复检。点光源和聚光灯的能量、柔光半径用 `light_scale`、`soft_radius` 校准，整幅明暗用 `exposure` 调整。
 
-[渲染器](../../scripts/city_cycles.py)在 CPU 上用 Cycles 渲染。[逐帧缓存](../../assets/city-story/cycles.mjs)在本期计划旁的 `.cycles/<key>/` 内，保留镜头相机轨迹、内嵌资源的 `scene.blend`、JPEG 和逐帧校验值。工程第 1 帧对应镜头首帧。模型、轨迹、帧率、渲染脚本、Blender 程序时间、昼夜或参数变化会重算缓存键。中断后原命令重跑，校验通过的帧会复用。试渲不创建新前审版本。普通构建逐帧合成画面和文字层，离线交互保留 GLB。制作缓存不进技能分发包。
+[渲染器](../../scripts/city_cycles.py)在 CPU 上用 Cycles 渲染。[逐帧缓存](../../assets/city-story/cycles.mjs)在本期计划旁的 `.cycles/<key>/` 内，保留镜头相机轨迹、内嵌资源的 `scene.blend`、JPEG 和逐帧校验值。工程第 1 帧对应镜头首帧。模型、轨迹、帧率、渲染脚本、Blender 程序时间、昼夜或参数变化会重算缓存键。中断后原命令重跑，校验通过的帧会复用。试渲不创建新前审版本。只有明确选择 `--bake-video` 的构建逐帧合成画面和文字层。默认单文件在浏览器中直接绘制 GLB。制作缓存不进技能分发包。
 
 每镜按缺帧量与已渲 JPEG 大小[估算空间和耗时](../../assets/city-story/cycles-process.mjs)，没有样帧时按分辨率估算。缓存所在磁盘额外留 512 MiB，合成和交换空间另算。首帧、运行中约每半分钟和批次结束会报告进度。重跑检查帧尺寸、哈希以及工程校验值，旧工程缺少校验值或损坏时会保留副本再重建。前审封存前用 `运镜.json` 逐镜检查模型、片段、帧数和实际渲染方式，结果见 `城市前审核对.json` 的 `roam.rendered`。
 
 ### 片尾运镜
 
-每条 `ending.credits` 用全角空格分隔类别和出处。`ending.credit_cues` 按相同顺序引用有相机运动的正文镜头。用讲述该内容的镜头，优先选时长接近署名时长的片段。三维场景沿原轨迹重拍无标注的画面，Cycles 镜头复用已渲染的帧。播放器让署名连续上滚，两段画面交叠约 0.65 秒。检查开始、叠化和最后一帧。若署名挡住地标，调整取景或改选同题材的机位。
+每条 `ending.credits` 用全角空格分隔类别和出处。`ending.credit_cues` 按相同顺序引用有相机运动的正文镜头。选与署名相关的机位。单文件播放器复用三维模型，按署名时段重走相机轨迹，隐藏原注释。检查第一帧、交接和结束处，字行不要挡住地标。旧预渲染版复用已拍帧并叠化。
 
-保存有声漫游时，编译器把本次临时目录内独有的成品移入同一磁盘上的前审资源池，避免合成结束时再占用一份模型和视频的空间。同内容的文件按校验值复用。已有硬链接的输入另存副本，保证继续编辑原文件不会改动旧版。手写预览和工程目录仍保留原文件。
+保存旧式预渲染版时，编译器把本次临时目录内独有的成品移入同一磁盘上的前审资源池，避免合成结束时再占用一份模型和视频的空间。同内容的文件按校验值复用。已有硬链接的输入另存副本，保证继续编辑原文件不会改动旧版。手写预览和工程目录仍保留原文件。
 
 ### 同帧对照
 
-用[对照工具](../../scripts/city_compare.py)从同城、同帧率的两版有声前审中取出共同的三维镜头。两个输入都指向明确的 `vN` 目录，结果放在两个版本目录以外。
+实时版直接在两份独立 HTML 后加相同的 `#frame-帧号`，分别核对同一机位，再连播切点前后。帧率不同时按秒换算。换过口播的片子按同一句话定位。
+
+已有两版预渲染片时，用[对照工具](../../scripts/city_compare.py)从同城、同帧率的有声前审中取出共同的三维镜头。两个输入都指向明确的 `vN` 目录，结果放在两个版本目录以外。
 
 ```sh
 python scripts/production.py city-compare "$older" "$newer" --output "$work/建筑动态对照.html"
@@ -303,7 +315,7 @@ python scripts/production.py city-compare "$older" "$newer" --output "$work/建�
 
 跨城比较时，按飞弧、实物转场、进城全景、街巷、地标近景和校园等共同题材配对。两片各取自己的时间码，尽量匹配景别。先用相同显示尺寸看，再以原速连播落地前后几秒。检查屋檐有无穿插、物件比例、光影方向、远近层次和运动连续性。对照页单独保存在工作目录，影片里保留连续三维画面。
 
-本地系列资料有 `镜头参照.json` 时，建项自动登记 `series_reference`。例如 `{"edition":"../参考/v2/三维漫游","shots":{"实物1":2,"地标近景":8,"学校":16}}`。路径相对该配置，数字为参考片 `shots` 从零起算的序号。可填实物1 至实物3、进城全景、沿街落地、地标近景、特色场景或取材表的题材键。新前审完成后，工具按镜头角色和题材时间段提出配对，在计划旁写 `系列对照/vN.html` 和同名 JSON。核实是否同景别，缺项或配对不准时改工作目录里的 JSON，另存对照页。
+本地系列资料有 `镜头参照.json` 时，建项自动登记 `series_reference`。例如 `{"edition":"../参考/v2/三维漫游","shots":{"实物1":2,"地标近景":8,"学校":16}}`。路径相对该配置，数字为参考片 `shots` 从零起算的序号。可填实物1 至实物3、进城全景、沿街落地、地标近景、特色场景或取材表的题材键。预渲染版前审完成后，工具按镜头角色和题材时间段提出配对，在计划旁写 `系列对照/vN.html` 和同名 JSON。核实是否同景别，缺项或配对不准时改工作目录里的 JSON，另存对照页。
 
 ```sh
 python scripts/production.py city-compare "$reference" "$newer" --pairs "$work/镜头配对.json" --output "$work/系列复看.html"
@@ -330,7 +342,7 @@ python scripts/production.py city-compare "$reference" "$newer" --pairs "$work/�
 | 位置 | 用途 |
 | --- | --- |
 | `index.html` | 打开最新版。需要指定版本时，打开 `v1/index.html`、`v2/index.html` 等固定入口。 |
-| `共享资源/` | 本期各版共用照片、旁白和地图镜头。各版的 `media` 使用相对链接，同名文件内容变化时仍保留旧版对应的素材。整期迁移时一起移动前审根目录。 |
+| `共享资源/` | 仅旧版和指定预渲染版依赖。保留这些版本的 `media` 相对链接。单文件版的地图、旁白和模型在 HTML 内。 |
 | `配套文件/` | 按实际产物建立「播放与试听」「字幕与文稿」「资料与核对」「技术文件」四类入口，均指向最新版。 |
 | `分享包/` | 仅在用户当次明确要求 ZIP 分享包时使用。为指定版本单独运行 `production.py city-share 本期/前审/vN --output 本期/前审/分享包/城市名-vN-离线播放.zip` 按该版清单和哈希写入实际文件并展开共享链接；按[城市片修订与交接](../routes/city-story.md#城市片修订与交接)独立解压实播。 |
 
@@ -338,7 +350,7 @@ python scripts/production.py city-compare "$reference" "$newer" --pairs "$work/�
 
 分享时，后补的口播稿、来源说明等文件须实际位于所选 `vN` 内，指向其他版本的链接会被拒绝。仅 `media/` 下列入本版清单且哈希匹配的素材可通过共享目录或版本视图引用本期的 `共享资源/`。
 
-出片和复核都指向用户选定的编号版本。以下命令以第二版为例。
+下列命令仅适用于明确需要视频且已使用 `--bake-video` 生成的编号版。实时单文件请用 [city-export](city-live.md#从单文件导出成片)。以下命令以第二版为例。
 
 ```sh
 python scripts/production.py city-render 本期/前审/v2 --output-dir 本期/正式交付

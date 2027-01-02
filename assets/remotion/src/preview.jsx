@@ -5,18 +5,9 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Player} from '@remotion/player';
 import previewContent from 'vi-say-preview-composition';
-import {captionAtTime, firstCaptionFrame} from '../effects/captions.mjs';
+import {captionAtTime} from '../effects/captions.mjs';
+import {ReviewTimeline} from './review-timeline.jsx';
 import {overviewHref, sceneHref} from '../city-navigation.mjs';
-
-function clock(frames, fps) {
-  const seconds = Math.max(0, Math.round(frames / fps));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
-function secondsLabel(seconds) {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
-}
 
 function ReviewPlayer({component, inputProps, meta, captions = [], title = '视频预览', shaderUnavailable, silent = false}) {
   const playerRef = useRef(null);
@@ -187,44 +178,14 @@ function ReviewPlayer({component, inputProps, meta, captions = [], title = '视�
         <small>{silent ? '无声画面' : '画面、字幕和口播一起开始'}</small>
       </button>}
     </div>
-    <div className="transport" inert={tour?true:undefined}>
-      <button type="button" onClick={toggle}>{playing ? '暂停' : playLabel}</button>
-      <span className="time">{clock(frame, meta.fps)} / {clock(meta.durationInFrames, meta.fps)}</span>
-      <input aria-label="进度" type="range" min={0} max={Math.max(0, meta.durationInFrames - 1)} value={Math.min(frame, Math.max(0, meta.durationInFrames - 1))}
-        onChange={event => seekTo(Number(event.target.value))}/>
-      {!silent && <>
-        <button type="button" onClick={toggleSound}>{soundOff ? '打开声音' : '静音'}</button>
-        <input aria-label="音量" type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume}
-          onChange={event => {
-            const next = Number(event.target.value);
-            setVolume(next);
-            playerRef.current?.setVolume(next);
-            if (next > 0 && muted) playerRef.current?.unmute();
-          }}/>
-      </>}
-      <button type="button" onClick={() => playerRef.current?.requestFullscreen()}>全屏</button>
-    </div>
-    {!!inputProps.routeStops?.length && <nav className="city-stops" inert={tour?true:undefined} aria-label="城内地点">
-      {inputProps.districtAtlas && <button type="button" onClick={()=>seekTo(Math.ceil(inputProps.districtAtlas.entries[0].start*meta.fps))}>区县市地图</button>}
-      {inputProps.credits?.roll && <button type="button" onClick={()=>seekTo(Math.ceil(inputProps.credits.start*meta.fps))}>片尾出处</button>}
-      {inputProps.routeStops.map(stop=>{
-        const arrival=Math.max(inputProps.shots[0].introEnd ?? 0,stop.start+stop.flightSeconds+.4);
-        const target=roam?stop.first:Math.min(Math.ceil(stop.end*meta.fps)-1,Math.ceil(arrival*meta.fps));
-        return <button aria-current={roam&&current?.station===stops.indexOf(stop)?"step":undefined} key={stop.start} type="button" onClick={()=>seekTo(target)}>{stop.label}</button>;
-      })}
-    </nav>}
-    {captions.length ? <details inert={tour?true:undefined} open><summary>字幕导航</summary><ol className="cues">
-      {captions.map((item, index) => {
-        const target = firstCaptionFrame(item, meta.fps, meta.durationInFrames);
-        return <li key={index} className={item === cue ? 'active' : undefined}>
-          <button type="button" disabled={target === null} aria-current={item === cue ? 'time' : undefined} onClick={() => seekTo(target)}>
-            <span>{secondsLabel(item.start)}</span>
-            {item.text}
-            {target === null && <small>无可显示帧</small>}
-          </button>
-        </li>;
-      })}
-    </ol></details> : null}
+    <ReviewTimeline {...{inputProps, meta, captions, frame, current, cue, playing, playLabel,
+      volume, muted, soundOff, silent, tour, toggle, toggleSound, seekTo}}
+      onVolumeChange={next => {
+        setVolume(next);
+        playerRef.current?.setVolume(next);
+        if (next > 0 && muted) playerRef.current?.unmute();
+      }}
+      onFullscreen={() => playerRef.current?.requestFullscreen()}/>
   </main>;
 }
 

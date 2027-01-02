@@ -4,14 +4,18 @@ import contextlib
 from copy import deepcopy
 import hashlib
 import io
+import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_city_roam import episode, read, write
+from test_city_roam import ROOT, episode, read, tetrahedron, write
 
 from city_compare import series_pairs
 from city_plan import create
@@ -150,10 +154,12 @@ class Series(unittest.TestCase):
         self.detail.pop('cycles')
         with self.assertRaisesRegex(ValueError, 'cycles'):
             architecture(spec, shots)
+        self.assertTrue(architecture(spec, shots, live=True)['buildings'])
+        self.detail.pop('poses')
+        with self.assertRaisesRegex(ValueError, '机位'):
+            architecture(spec, shots, live=True)
 
-    def test_bound_voice_and_full_preflight(self):
-        with self.assertRaisesRegex(ValueError, '口播过快'):
-            build_review(self.file, None, check_only=True)
+    def bind_test_audio(self):
         # The original fixture is a continuous tone. Insert real quiet windows
         # into both copies and use a custom target for the deliberately dense text.
         data = read(self.draft)
@@ -171,12 +177,81 @@ class Series(unittest.TestCase):
         write(self.draft, data)
         self.plan['pacing'] = dict(target=9)
         write(self.file, self.plan)
+
+    def test_bound_voice_and_full_preflight(self):
+        with self.assertRaisesRegex(ValueError, '口播过快'):
+            build_review(self.file, None, check_only=True)
+        self.bind_test_audio()
         result = build_review(self.file, None, check_only=True)
         self.assertEqual(result['series']['feature'], '书院')
         self.assertEqual(result['audio']['pacing']['pause_median'], .5)
         self.assertEqual(result['roam']['cycles_shots'], 1)
         self.assertTrue(result['roam']['overview'])
         self.assertIn('历史事件', result['spoken_on_route'])
+
+    def test_portable_city_preflight_without_private_projects(self):
+        """Exercise the shipped CLI from a clean workspace with generated inputs only."""
+        self.bind_test_audio()
+        expected = build_review(self.file, None, check_only=True)
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+
+            def run(skill, *args):
+                cmd = [sys.executable, '-E', '-B', skill/'scripts/production.py', *args]
+                result = subprocess.run(cmd, cwd=base, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            package = base/'skill.zip'
+            run(ROOT, 'pack', package)
+            with zipfile.ZipFile(package) as archive:
+                forbidden = {'private', 'work', 'outputs', 'archive', 'node_modules', '.cache', 'tests'}
+                for name in archive.namelist():
+                    self.assertTrue(forbidden.isdisjoint(Path(name).parts), name)
+                archive.extractall(base)
+            skill = base/'vi-say'
+            starter = base/'starter'
+            run(skill, 'city-plan', '测试城', '--memory', '--voice-only', '--output-dir', starter)
+            plan = read(starter/'本期.json')
+            self.assertNotIn('series_reference', plan)
+            self.assertEqual(plan['memory']['source'], '')
+            self.assertEqual(read(starter/'足迹.json'), [])
+            self.assertEqual(read(starter/'路线模型.json')['routeCamera'], 'roam')
+
+            coverage = json.loads(run(skill, 'city-check-script', self.file, self.draft))
+            self.assertEqual(set(coverage), set(self.plan['coverage']))
+            report = json.loads(run(skill, 'city-review', self.file, '--check-only'))
+            for key in ('roam', 'audio', 'series', 'spoken_on_route'):
+                self.assertEqual(report[key], expected[key], key)
+            self.assertTrue(report['spoken_on_route'])
+            self.assertTrue(all(item['shots'] for item in report['spoken_on_route'].values()))
+            for name in ('scripts/city_live.py', 'scripts/city_live_glb.py', 'assets/city-story/live.html',
+                         'assets/city-story/live-player.js', 'references/tools/city-live.md'):
+                self.assertTrue((skill / name).is_file(), name)
+
+            # With an existing local JS toolchain, build from the extracted package,
+            # outside the source tree. A registered GLB must bypass the renderer.
+            js = "import {runtimeLocation} from './assets/remotion/runtime.mjs';console.log(await runtimeLocation())"
+            cache = Path(subprocess.check_output(['node','--input-type=module','-e',js], cwd=ROOT, text=True).strip())
+            if (cache / '.ready.json').is_file():
+                env = dict(os.environ, NARRATED_VIDEO_CACHE=str(cache.parent.parent), npm_config_offline='true')
+                self.plan['realtime'] = dict(scene=tetrahedron(self.root / 'city.glb', 1.8), compact=True)
+                self.detail.pop('cycles')
+                write(self.file, self.plan)
+                dest = base / 'preview'
+                cmd = [sys.executable, '-E', '-B', skill/'scripts/production.py', 'city-review',
+                       self.file, '--output-dir', dest]
+                built = subprocess.run(cmd, cwd=base, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(built.returncode, 0, built.stderr)
+                page = dest/'v1/index.html'
+                markup = page.read_bytes()
+                self.assertIn(b'window.viSayPreview=', markup)
+                self.assertIn(b'application/octet-stream', markup)
+                for external in (b'<script src=', b'<video', b'.mp4', b'./media/', b'.glb.js', b'{{PROGRAM}}'):
+                    self.assertNotIn(external, markup)
+                self.assertFalse(list(dest.rglob('*.mp4')))
+                self.assertFalse((page.parent/'media').exists())
+                self.assertTrue(json.loads(run(skill,'check-delivery',page.parent/'delivery.json'))['complete'])
 
     def test_first_look_is_available_even_when_the_render_cannot_start(self):
         def simulate(args, **kwargs):
@@ -192,7 +267,7 @@ class Series(unittest.TestCase):
         with patch('city_pacing.audit_pace', return_value={}), patch('city_production.subprocess.run', simulate), \
              patch('city_production.cycles_environment', side_effect=ValueError('no Blender')), \
              contextlib.redirect_stderr(log), self.assertRaisesRegex(ValueError, 'no Blender'):
-            build_review(self.file, self.root / 'review')
+            build_review(self.file, self.root / 'review', bake_video=True)
         viewer = self.root/'互动试逛-2/index.html'
         self.assertIn(str(viewer), log.getvalue())
         self.assertEqual(viewer.read_text(), 'ready')
@@ -201,14 +276,14 @@ class Series(unittest.TestCase):
         with patch('city_pacing.audit_pace', return_value={}), patch('city_production.subprocess.run') as run, \
              patch('city_production.cycles_environment', side_effect=ValueError('no Blender')), \
              contextlib.redirect_stderr(log), self.assertRaisesRegex(ValueError, 'no Blender'):
-            build_review(self.file, self.root / 'review')
+            build_review(self.file, self.root / 'review', bake_video=True)
         run.assert_not_called()
         self.assertEqual(log.getvalue().count(str(viewer)), 2)
         viewer.write_text('incomplete')
         with patch('city_pacing.audit_pace', return_value={}), patch('city_production.subprocess.run', simulate), \
              patch('city_production.cycles_environment', side_effect=ValueError('no Blender')), \
              contextlib.redirect_stderr(log), self.assertRaisesRegex(ValueError, 'no Blender'):
-            build_review(self.file, self.root / 'review')
+            build_review(self.file, self.root / 'review', bake_video=True)
         self.assertEqual((self.root/'互动试逛-3/index.html').read_text(), 'ready')
 
     def test_ledger_private_notes_do_not_reach_the_player(self):

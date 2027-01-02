@@ -11,6 +11,7 @@ const light = '#fff5df',
   silver = '#e3f2ff';
 const serif = '"Songti SC","STSong","Noto Serif CJK SC",serif';
 const dem = new Uint16Array(Uint8Array.from(atob(demBase64), (c) => c.charCodeAt(0)).buffer);
+export const nationalElevations = dem;
 let terrain;
 function surface() {
   if (terrain) return terrain;
@@ -72,14 +73,21 @@ function plates(map) {
   return mask;
 }
 
-function relief(canvas, map) {
+function relief(canvas, map, terrainInk, live = false) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setSize(1920, 1080, false);
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 0.5625, -0.5625, 0.1, 250);
   const texture = plates(map);
   const material = new T.ShaderMaterial({
-    uniforms: { plates: { value: texture }, arrival: { value: 0 } },
+    uniforms: {
+      plates: { value: texture }, arrival: { value: 0 },
+      ...(terrainInk ? {
+        ground: { value: terrainInk.base }, inset: { value: terrainInk.focus },
+        insetUV: { value: terrainInk.extent }, approachMix: { value: 0 },
+      } : {}),
+    },
+    defines: terrainInk ? { TERRAIN_INK: 1 } : live ? { SHARED_DEM: 1 } : {},
     vertexShader: `
       varying vec2 st;
       varying vec3 normalWorld;
@@ -94,15 +102,37 @@ function relief(canvas, map) {
       varying float altitude;
       uniform sampler2D plates;
       uniform float arrival;
+      #ifdef TERRAIN_INK
+        uniform sampler2D ground, inset;
+        uniform vec4 insetUV;
+        uniform float approachMix;
+      #endif
       void main() {
         vec4 bits=texture2D(plates,st);
         if(bits.a < .12) discard;
         float side=dot(normalize(normalWorld), normalize(vec3(-.85,.68,-.61))) - .53;
+        #ifdef TERRAIN_INK
+        vec2 q=(st-insetUV.xy)/insetUV.zw;
+        vec2 edge=min(q,1.-q);
+        vec3 color=mix(texture2D(ground,st).rgb,texture2D(inset,q).rgb,
+                       smoothstep(.005,.18,min(edge.x,edge.y))*approachMix);
+        color*=.93+clamp(side,-.38,.52)*.31;
+        color=mix(color,vec3(.72,.87,.93),bits.g*.68);
+        color=mix(color,vec3(1.,.70,.29),bits.b*arrival*.84);
+        color=mix(color,vec3(.86,.93,.98),bits.r*.71);
+        #elif defined(SHARED_DEM)
+        vec3 color=mix(vec3(.173,.341,.47),vec3(.72,.849,.924),min(altitude*.91,1.));
+        color*=.93+clamp(side,-.38,.52)*.31;
+        color=mix(color,vec3(.72,.87,.93),bits.g*.68);
+        color=mix(color,vec3(1.,.70,.29),bits.b*arrival*.84);
+        color=mix(color,vec3(.86,.93,.98),bits.r*.71);
+        #else
         vec3 color=mix(vec3(.077,.258,.45),vec3(.57,.76,.97),min(altitude*.85,1.));
         color+=clamp(side,-.34,.56)*vec3(.35,.41,.46);
         color=mix(color,vec3(.48,.70,.91),bits.g*.77);
         color=mix(color,vec3(.98,.65,.25),bits.b*arrival*.9);
         color=mix(color,vec3(.79,.9,1.),bits.r*.80);
+        #endif
         gl_FragColor=vec4(color,smoothstep(.12,.6,bits.a));
       }`,
   });
@@ -123,6 +153,7 @@ function relief(canvas, map) {
       camera.zoom = 2 / view.width;
       camera.updateProjectionMatrix();
       material.uniforms.arrival.value = pins.length === 1 ? 1 : smooth((view.flight - 0.72) / 0.27);
+      if (terrainInk) material.uniforms.approachMix.value = smooth((view.zoom - .1) / .65);
       renderer.render(scene, camera);
       const onScreen = (pin) => {
         const q = pin.clone().project(camera);
@@ -369,6 +400,31 @@ function stars(canvas) {
       0.24 + 1.3 * random() ** 4,
       'rgba(174,215,255,' + (0.08 + random() * 0.43) + ')',
     );
+}
+
+// The offline player uses exactly the same projection, flight and typography
+// as the timeline renderer. Higher detail cartography is optional.
+export function createLiveFlight(land, lines, map, style, images) {
+  let ink;
+  if (images) {
+    const [x, y, u, v] = images.bounds;
+    const texture = (img) => {
+      const t = new T.CanvasTexture(img);
+      t.anisotropy = 4;
+      return t;
+    };
+    ink = {
+      base: texture(images.base), focus: texture(images.focus),
+      extent: new T.Vector4((x - 72)/64, (y - 3)/52, (u - x)/64, (v - y)/52),
+    };
+  }
+  const view = relief(land, map, ink, true);
+  const depart = Math.min(0.56, Math.max(0.18, style.depart ?? 0.39));
+  return (progress) => {
+    const p = Math.min(1, Math.max(0, progress));
+    paint(lines, map, style, p, depart, view.draw(p, depart));
+    lines.dataset.progress = p.toFixed(4);
+  };
 }
 
 export function ReliefFlight({ map, style, progress }) {

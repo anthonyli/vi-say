@@ -255,7 +255,9 @@ def cycles_samples(output, fps, shots, assets, env):
     return output / 'frames.json'
 
 
-def build_review(plan_file, output, *, check_only=False, cycles_proof=None, tour_preview=None):
+def build_review(plan_file, output, *, check_only=False, cycles_proof=None, tour_preview=None, bake_video=False):
+    if bake_video and (check_only or cycles_proof is not None or tour_preview is not None or output is None):
+        raise ValueError('--bake-video 仅用于明确需要预渲染的 --output-dir')
     if tour_preview is not None:
         if output is not None or check_only or cycles_proof is not None:
             raise ValueError('互动试逛和影片前审请分别生成')
@@ -296,7 +298,8 @@ def build_review(plan_file, output, *, check_only=False, cycles_proof=None, tour
     if series:
         city_series.storyboard(plan, captions, indices)
         if tour_preview is None:
-            standard = city_series.architecture(spec, plan['shots'], proof=cycles_proof is not None)
+            standard = city_series.architecture(spec, plan['shots'], proof=cycles_proof is not None,
+                                                live=not bake_video and cycles_proof is None)
     if tour_preview is not None and not roam:
         raise ValueError('互动试逛需要三维漫游路线')
     fps = plan.get('fps',24 if roam else 60)
@@ -353,7 +356,9 @@ def build_review(plan_file, output, *, check_only=False, cycles_proof=None, tour
                     city_roam.attach_camera(entry, shot, cue_starts, fps)
                 else:
                     shot.update(kind='model',region=True,model='districts.glb',poses=[],views=[],
-                                label=config['series'][-1]['name']+'全域',credit=config['attribution'])
+                                label=entry.get('label') or config['series'][-1]['name']+'全域',credit=config['attribution'])
+                    if 'district' in entry:
+                        shot['districtCode']=str(entry['district'])
                 kind='model'
                 shot['roamPoster']=f'roam-{len(shots)}.mp4.cover.jpg'
             elif intro_index and len(shots)<intro_index and (kind not in ('image','video') or not entry.get('credit')):
@@ -601,6 +606,9 @@ def build_review(plan_file, output, *, check_only=False, cycles_proof=None, tour
         a=doc['districtAtlas']
         if any(s.get('roam') and s['start']<a['end'] and s['end']>a['entries'][0]['start'] for s in shots):
             raise ValueError('区县图遮挡三维漫游，请为区县图预留独立镜头')
+    if check_only and roam and 'realtime' in plan:
+        from city_live import preflight
+        report['realtime'] = preflight(dict(doc, routeStops=model['stops']), plan, base)
     if check_only:
         return dict(report,duration=duration,fps=fps,cues=len(captions),shots=len(shots))
     # Keep the entire route and framing, without waiting for a Blender render.
@@ -641,6 +649,9 @@ def build_review(plan_file, output, *, check_only=False, cycles_proof=None, tour
                 media.extend(overview_maps(model, texture, tmp))
                 doc['routeStops'] = model['stops']
                 media.append([str(texture), 'terrain-texture'])
+        if roam and tour_preview is None and not bake_video:
+            from city_live import build_live
+            return build_live(doc, media, model, plan, base, tmp, output, aligned)
         if tour_preview is not None or series:
             tour_doc = dict(doc, roam=dict(doc['roam'], tourPreview=True))
             data.write_text(json.dumps(dict(doc=tour_doc, assets=media, model=model), ensure_ascii=False), encoding='utf-8')

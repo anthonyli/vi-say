@@ -8,6 +8,7 @@ import {
   cameraAt,
   clampPitch,
   eyeOf,
+  nearPlane,
   registeredPose,
   seekAnimation,
   streetWeight,
@@ -19,12 +20,21 @@ import { arcCoverage } from './flight-geometry.mjs';
 import { waterPass } from './water-pass.mjs';
 import { aerialLight } from './aerial-light.mjs';
 import { addStreetBloom } from './street-bloom.mjs';
+import { landingPose } from './live-motion.mjs';
+import { sceneTextures } from './live-preload.mjs';
+import { propStage } from './prop-stage.mjs';
 
 const { props: doc } = window.viSayPreview;
 const { roam, shots, routeStops: stops } = doc;
-const canvas = document.querySelector('canvas'),
+// In the single-file player the GPU canvas is already on screen. The
+// transparent 2D layer above it only draws map lettering and route marks.
+export const liveStage = doc.live ? {} : null;
+const canvas = document.querySelector(liveStage ? '#ink' : 'canvas'),
   ctx = canvas.getContext('2d');
-const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+const renderer = new T.WebGLRenderer({
+  ...(liveStage ? { canvas: document.querySelector('#landscape') } : {}),
+  antialias: true, alpha: true, preserveDrawingBuffer: !liveStage,
+});
 renderer.debug.onShaderError = (_gl, _program, vs, fs) => {
   throw Error('三维材质编译失败 ' + [_gl.getShaderInfoLog(vs), _gl.getShaderInfoLog(fs)].join(' '));
 };
@@ -42,6 +52,17 @@ function coverage() {
   return n / (96 * 54);
 }
 renderer.setSize(1920, 1080, false);
+if (liveStage) liveStage.resize = (w, aspect = 16/9) => {
+  const h = Math.round(w / aspect);
+  if (renderer.domElement.width !== w || renderer.domElement.height !== h)
+    renderer.setSize(w, h, false);
+  const height = Math.round(canvas.width / aspect);
+  if (canvas.height !== height) canvas.height = height;
+  camera.aspect = aspect;
+  // Keep the horizontal field of view when the viewer turns their phone.
+  camera.fov = T.MathUtils.radToDeg(2 * Math.atan(Math.tan(verticalFov*Math.PI/360) * (16/9) / aspect));
+  camera.updateProjectionMatrix();
+};
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
@@ -66,9 +87,12 @@ export function focusDepth([x, y], fallback) {
     );
   return hit ? -hit.point.applyMatrix4(camera.matrixWorldInverse).z : fallback;
 }
-const districts = municipalMap(doc.map.districts, ctx, camera);
-window.exportDistricts = districts.exportDistricts;
-window.hitDistrict = districts.hit;
+const districts = typeof __CITY_SINGLE_FILE__ !== 'undefined' && __CITY_SINGLE_FILE__
+  ? null : municipalMap(doc.map.districts, ctx, camera);
+if (districts) {
+  window.exportDistricts = districts.exportDistricts;
+  window.hitDistrict = districts.hit;
+}
 const room = new RoomEnvironment(),
   pm = new T.PMREMGenerator(renderer);
 const environment = pm.fromScene(room, 0.07).texture;
@@ -77,23 +101,51 @@ room.dispose();
 const loader = new GLTFLoader(),
   cache = new Map();
 loader.register(embeddedTextures);
+async function sourceBytes(name) {
+  if (typeof __CITY_SINGLE_FILE__ !== 'undefined' && __CITY_SINGLE_FILE__) return liveStage.asset(name);
+  if (liveStage && name !== 'districts.glb') return liveStage.asset(name);
+  const data = await new Promise((ok, no) => {
+    const node = document.createElement('script');
+    node.src = './media/' + name + '.js';
+    node.onload = () => {
+      ok(window.roamData[name]);
+      delete window.roamData[name];
+      node.remove();
+    };
+    node.onerror = () => no(Error('模型读取失败 ' + name));
+    document.head.append(node);
+  });
+  return unpackGLB(data);
+}
+export async function warmModel(name) {
+  const entry = await load(name);
+  if (!liveStage || entry.visible) return;
+  return entry.warming ??= (async () => {
+    // A bitmap in CPU memory is not yet resident on the GPU. Give input
+    // and the running film a turn between texture uploads.
+    const maps = sceneTextures(entry);
+    await new Promise(requestAnimationFrame);
+    let start=performance.now();
+    for (const t of maps) {
+      if (!entry.retained() || entry.visible) return;
+      renderer.initTexture(t);
+      if (performance.now() - start > 4) {
+        await new Promise(requestAnimationFrame);
+        start=performance.now();
+      }
+    }
+    if (!entry.retained() || entry.visible) return;
+    if (entry.panorama) entry.scene.fog = new T.FogExp2(0xcddadf,.002);
+    else if (entry.haze) entry.scene.fog = new T.Fog(0xc1d3db,entry.haze.haze_start,entry.haze.haze_end);
+    if (renderer.compileAsync) await renderer.compileAsync(entry.scene, camera);
+  })();
+}
 async function load(name) {
   if (!cache.has(name))
     cache.set(
       name,
       (async () => {
-        const data = await new Promise((ok, no) => {
-          const node = document.createElement('script');
-          node.src = './media/' + name + '.js';
-          node.onload = () => {
-            ok(window.roamData[name]);
-            delete window.roamData[name];
-            node.remove();
-          };
-          node.onerror = () => no(Error('模型读取失败 ' + name));
-          document.head.append(node);
-        });
-        const bytes = unpackGLB(data);
+        const bytes = await sourceBytes(name);
         const { scene: object, animations, parser } = await loader.parseAsync(bytes.buffer, '');
         const textures = await parser.getDependencies('texture');
         if (textures.some((t) => !t?.image?.width || !t.image.height))
@@ -123,6 +175,11 @@ async function load(name) {
         scene.add(root, sky, sun, rim);
         const street = name === 'street.glb';
         const configs = shots.filter((shot) => shot.model === name);
+        const haze = configs.find((shot) => Number.isFinite(shot.cycles?.haze_end))?.cycles;
+        if (haze) object.traverse((node) => {
+          for (const material of [].concat(node.material || []))
+            if (material.name === 'sky' || node.name === 'SkyDome') material.fog = false;
+        });
         const aerial = configs.some((shot) => shot.role === 'overview') && !street ? aerialLight(object) : null;
         const reflections = configs.some((shot) => Number.isFinite(shot.water_y))
           ? waterPass(renderer.extensions.has('EXT_color_buffer_float'))
@@ -145,7 +202,7 @@ async function load(name) {
               o.material.isMeshBasicMaterial;
             if (ground) {
               const cover = o.material.map;
-              o.material = new T.MeshStandardMaterial({ map: cover, roughness: 1, color: 0xaaa69c });
+              o.material = new T.MeshStandardMaterial({ name:'City terrain and streets', map: cover, roughness: 1, color: 0xaaa69c });
             }
             o.castShadow =
               !ground &&
@@ -225,7 +282,7 @@ async function load(name) {
             if (water && reflections) reflections.install(o, m);
           }
         });
-        return {
+        const entry = {
           scene,
           object,
           root,
@@ -234,6 +291,7 @@ async function load(name) {
           rim,
           mixer,
           actions,
+          haze,
           aerial,
           bloom: street ? addStreetBloom(object,roam.metresPerUnit) : null,
           nightLights,
@@ -245,11 +303,17 @@ async function load(name) {
           center,
           textures: textures.length,
         };
+        if (liveStage && !street && !architecture && configs.some(s => s.tabletop))
+          entry.setTable = propStage(entry, bounds);
+        if (liveStage) await liveStage.prepare?.(entry, name, renderer);
+        return entry;
       })(),
     );
-  const pending = retainModel(cache, name);
+  const pending = retainModel(cache, name, liveStage?.capacity ?? 4);
   try {
-    return await pending;
+    const result = await pending;
+    result.retained ??= () => cache.get(name) === pending;
+    return result;
   } catch (error) {
     if (cache.get(name) === pending) cache.delete(name);
     throw error;
@@ -439,8 +503,8 @@ function ink(s, v, settings) {
     }
     ctx.restore();
   }
-  // Keep the narrative title and the view switch in the same places in
-  // the automated film and the interactive tour. Leave the lower third for speech.
+  // Keep the location and route in both modes. A film can omit the view
+  // switch to leave the centre free for a roof, a hanging sign, or a skyline.
   const title = selected || s.label || stop?.label || roam.city;
   const line = s.region
     ? roam.city + '   /   市域区划'
@@ -458,12 +522,14 @@ function ink(s, v, settings) {
   type(title, 46, 68, 35, cream, 'left', 345, true);
   type(line, 48, 101, 16, gold, 'left', 342);
   ctx.restore();
-  panel(411, 28, 458, 56, 30, '#0a1b2cef');
-  roam.labels.forEach((text, i) => {
-    const x = 490 + i * 150;
-    if (i === v.mode) panel(x - 72, 33, 144, 46, 24, gold);
-    type((overview || !settings.bake) && i === 0 ? '城市全景' : text, x, 63, 20, i === v.mode ? navy : cream, 'center', 130);
-  });
+  if (!settings.bake || roam.filmViewSwitch !== false) {
+    panel(411, 28, 458, 56, 30, '#0a1b2cef');
+    roam.labels.forEach((text, i) => {
+      const x = 490 + i * 150;
+      if (i === v.mode) panel(x - 72, 33, 144, 46, 24, gold);
+      type((overview || !settings.bake) && i === 0 ? '城市全景' : text, x, 63, 20, i === v.mode ? navy : cream, 'center', 130);
+    });
+  }
   if (!s.model && !detail && !settings.hide) {
     const w = 175,
       h = 100,
@@ -498,9 +564,18 @@ let serial = 0;
 let streetLayer;
 async function draw(k, frame, settings = {}) {
   const id = ++serial;
+  if (liveStage?.municipal && (settings.view === 0 || (settings.film && shots[k].region))) {
+    inspectable = null;
+    const s = shots[k];
+    const u = (frame - s.first) / Math.max(1,s.last - s.first - 1);
+    const options = settings.film
+      ? { district:s.district, yaw:.115*u, pitch:.065*u, zoom:s.district==null?1-.09*u:1.22-.11*u, night:s.night, hide:settings.backgroundOnly }
+      : settings;
+    return liveStage.municipal(renderer, ctx, options, () => id === serial && settings.isCurrent?.() !== false);
+  }
   const previous = shots[k - 1],
     incoming = shots[k];
-  const aerial = settings.bake && aerialWeight(doc.fps, previous, incoming, frame);
+  const aerial = !liveStage && settings.bake && aerialWeight(doc.fps, previous, incoming, frame);
   if (aerial > 0) {
     const pose = cameraAt(doc, incoming, frame).pose;
     await renderView(k - 1, frame, { pose, backgroundOnly: true }, id);
@@ -551,12 +626,34 @@ async function renderView(k, frame, settings, id) {
   const close = settings.overview && settings.pose && next &&
     settings.pose[5]*(settings.zoom || 1)*roam.metresPerUnit < 1320 &&
     aerialWeight(doc.fps, original, next, next.first)>0;
-  const a = await load(close ? 'street.glb' : s.model || 'street.glb');
-  if (id !== serial) return;
+  const anchor = doc.live?.onsite?.[k];
+  const onsite = Number.isInteger(anchor) && !s.region && !settings.overview;
+  const a = await load(close || onsite ? 'street.glb' : s.model || 'street.glb');
+  if (id !== serial || (liveStage && (!a.retained() || settings.isCurrent?.() === false))) return;
   const { scene, sky, sun, mixer, center, span, root } = a;
+  if (liveStage) a.visible = true;
   const night = settings.night ?? s.night,
     detail = !!s.model;
   const v = cameraAt(doc, s, frame, settings.view);
+  if (onsite) v.pose = registeredPose(shots[anchor].poses[1], shots[anchor + 1].poses[0], v.pose);
+  if (doc.live?.arrivals && !s.model && settings.view === 1){
+    const stop=stops[s.station], points=doc.live.arrivals;
+    const u=(frame-stop.first)/Math.max(1,stop.frames-1);
+    v.pose=s.station===0?[...points[0]]:landingPose(v.pose,points[s.station-1],points[s.station],u);
+    v.landed=u>=.995||u<=.005;
+  }
+  const destination=doc.live?.landings?.[s.station];
+  if (settings.film && !s.model && !s.poses?.length && destination) {
+    const u=(frame-s.first)/Math.max(1,s.last-s.first-1);
+    // Reach the visible subject early enough to read it. A slight push-in
+    // carries the camera through the cut once the route line has faded.
+    if (u>.405) {
+      const finish = destination.slice();
+      finish[5] *= 1 + .19*(1-u);
+      v.pose=landingPose(v.pose,v.pose,finish,.63+.37*(u-.405)/.525);
+    }
+    v.landed=u>.77;
+  }
   if (s.region) {
     v.mode = 0;
     v.pose = districts.pose(settings.district, v.progress);
@@ -569,7 +666,7 @@ async function renderView(k, frame, settings, id) {
   if (settings.pan && detail && !s.region) for (let j = 0; j < 3; j++) pose[j] += settings.pan[j];
   const overview = s.role === 'overview';
   if (overview) {
-    pose[4] = T.MathUtils.clamp(pose[4], .385, 1.48);
+    pose[4] = T.MathUtils.clamp(pose[4], liveStage ? .085 : .385, 1.48);
     const limit = (settings.pose || s.poses?.[0] || pose)[5] * .44;
     if (settings.pan) {
       const amount = Math.hypot(...settings.pan);
@@ -586,17 +683,13 @@ async function renderView(k, frame, settings, id) {
   camera.position.set(...eye);
   // A sub-centimetre near plane loses several centimetres of depth precision
   // on a distant facade. Keep macro subjects free to approach the lens.
-  camera.near = Math.max(0.0001, pose[5] / 2000);
-  if (!detail || s.outdoor || s.cycles) {
-    const metresPerUnit = detail ? 1 : roam.metresPerUnit || 5;
-    camera.near = Math.max(camera.near, Math.min(pose[5] / 50, 0.15 / metresPerUnit));
-  }
+  camera.near = nearPlane(pose[5], s, roam.metresPerUnit);
   camera.far = pose[5] + span * scale * 3 + 10;
   camera.lookAt(...pose.slice(0, 3));
   camera.updateProjectionMatrix();
   const horizon = night ? '#203956' : '#c1d3db';
   scene.fog = detail ? null : new T.FogExp2(horizon, 0.14 / Math.max(pose[5], 10));
-  if (sun.castShadow) {
+  if (sun.castShadow && !a.setTable) {
     // Keep a stable local shadow projection while the camera moves. Distant
     // flights use a wider frustum. Rebuild only when the subject leaves it.
     const radius = Math.max(8, 2 ** Math.ceil(Math.log2(pose[5] * 1.38)));
@@ -646,6 +739,10 @@ async function renderView(k, frame, settings, id) {
     scene.fog = new T.FogExp2(night ? '#162637' : '#e9d9c0', .0062);
     renderer.toneMappingExposure *= .91;
   } else if (s.model === 'street.glb') scene.fog = null;
+  if (detail && a.haze && !overview && !fit) {
+    const range = Number.isFinite(s.cycles?.haze_end) ? s.cycles : a.haze;
+    scene.fog = new T.Fog(horizon, range.haze_start, range.haze_end);
+  }
   seekAnimation(T, mixer, a.actions, s, frame, doc.fps);
   a.bloom?.setNight(night);
   for (const [light, full] of a.nightLights) light.intensity = night ? full : 0;
@@ -663,8 +760,26 @@ async function renderView(k, frame, settings, id) {
         }
       }
   });
+  liveStage?.light?.(a, renderer, camera, s, v, night, frame, settings);
+  a.setTable?.(!!(settings.film && s.tabletop && !fit && eye[1] > camera.near),
+               renderer, night, pose[5]);
   a.reflections?.render(renderer, scene, camera, s.water_y);
   renderer.render(scene, camera);
+  if (liveStage) {
+    inspectable = detail && !s.region && !overview ? root : null;
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(1.5, 0, 0, 1.5, 0, canvas.height / 2 - 540);
+    if (!settings.backgroundOnly) {
+      if (s.region) districts.draw(settings.district, settings.hide);
+      else liveStage.annotate?.(ctx, camera, s, v, settings);
+    }
+    canvas.dataset.frame = frame;
+    canvas.dataset.pose = pose.join(',');
+    canvas.dataset.station = s.station ?? '';
+    canvas.dataset.overview = overview ? '1' : '0';
+    return {pose, eye, progress: v.progress, mode: v.mode, textures: a.textures};
+  }
   const visible = settings.bake ? coverage() : null;
   if (settings.bake && (visible < 0.002 || (!detail && visible < 0.04)))
     throw Error(
@@ -717,7 +832,8 @@ async function renderView(k, frame, settings, id) {
       if (contour < 0.7) throw Error(s.label + ' 第 ' + frame + ' 帧未对准交接弧，请核对模型轮廓与机位');
     }
   }
-  if (frame === s.first && doc.credits?.cards?.some((c) => c.file === s.roamPoster))
+  if ((typeof __CITY_SINGLE_FILE__ === 'undefined' || !__CITY_SINGLE_FILE__) &&
+      s.roamPoster && frame === s.first && doc.credits?.cards?.some((c) => c.file === s.roamPoster))
     window.cityCover = canvas.toDataURL('image/jpeg', 0.94).split(',')[1];
   ink(s, v, settings);
   canvas.dataset.district = s.region ? (settings.district ?? '') : '';

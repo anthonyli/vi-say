@@ -272,6 +272,9 @@ def main():
     if sys.argv[1:2] == ['city-model']:
         from city_model import main as model_main
         return model_main(sys.argv[2:])
+    if sys.argv[1:2] == ['city-flicker']:
+        from city_flicker import main as flicker_main
+        return flicker_main(sys.argv[2:])
     if sys.argv[1:2] == ['archive']:
         from archive_project import main as archive_main
         return archive_main(sys.argv[2:], prog=f'{Path(sys.argv[0]).name} archive')
@@ -288,7 +291,13 @@ def main():
     a.add_argument('--city', action='store_true', help='Use city series folders for a custom preview')
     a.add_argument('--custom-layout', action='store_true', help='Preserve an explicitly requested custom HTML layout')
     a.add_argument('--output-dir', type=Path, required=True)
-    a = sub.add_parser('city-render', help='Render one full film from a numbered city review')
+    sub.add_parser('city-flicker', help='Locate possible single-frame flashes for inspection')
+    a = sub.add_parser('city-export', help='Export a real-time single-file city HTML to a new MP4')
+    a.add_argument('html', type=Path)
+    a.add_argument('--output', type=Path, required=True)
+    a.add_argument('--start', type=float, default=0, help='First second to include')
+    a.add_argument('--end', type=float, help='Stop before this second')
+    a = sub.add_parser('city-render', help='Render a baked, numbered city review')
     a.add_argument('version', type=Path)
     a.add_argument('--output-dir', type=Path, required=True)
     a = sub.add_parser('city-verify', help='Compare a finished MP4 to the selected frozen edition, including 3D frames and WAV')
@@ -332,7 +341,9 @@ def main():
     a.add_argument('plan', type=Path)
     choice=a.add_mutually_exclusive_group(required=True)
     choice.add_argument('--output-dir', type=Path)
-    choice.add_argument('--check-only',action='store_true',help='Check the current city, timed route, GLBs, script and WAV before baking')
+    a.add_argument('--bake-video', action='store_true',
+                   help='Explicitly bake legacy per-shot video tracks instead of the default realtime 3D HTML')
+    choice.add_argument('--check-only',action='store_true',help='Check the current city, timed route, GLBs, script and WAV')
     choice.add_argument('--tour-preview', type=Path, help='Build a standalone interactive WebGL tour before rendering the film')
     choice.add_argument('--cycles-proof', type=Path, help='Render first, middle, last and cue frames of each Cycles shot to a new directory')
     a=sub.add_parser('init');a.add_argument('directory',type=Path);a.add_argument('--title',required=True);a.add_argument('--subtitle',required=True);a.add_argument('--series',default='小龙实战');a.add_argument('--preset',choices=PRESETS,default='comic');a.add_argument('--template',choices=TEMPLATES,default='story')
@@ -388,6 +399,10 @@ def main():
         city = args.city or (args.ready / 'city-edition.json').is_file()
         print(publish(args.ready, args.output_dir, city=city, require_player=not (city or args.custom_layout)))
         return
+    if args.command == 'city-export':
+        from city_export import export
+        print(export(args.html, args.output, args.start, args.end))
+        return
     if args.command == 'city-verify':
         subprocess.run(['node',str(ROOT/'assets/city-story/render-city.mjs'),str(args.version),str(args.movie),'--verify'],check=True)
         return
@@ -419,7 +434,8 @@ def main():
     if args.command == 'city-review':
         from city_production import build_review
         result=build_review(args.plan, args.output_dir, check_only=args.check_only,
-                            cycles_proof=args.cycles_proof, tour_preview=args.tour_preview)
+                            cycles_proof=args.cycles_proof, tour_preview=args.tour_preview,
+                            bake_video=args.bake_video)
         print(json.dumps(result,ensure_ascii=False,indent=2) if args.check_only else result)
         return
     if args.command=='catalog':

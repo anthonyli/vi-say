@@ -4,7 +4,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {bakeRoam} from './bake-roam.mjs';
-export async function buildRoute(model, target, require, browser, city, doc, rendered) {
+export async function buildRoute(model, target, require, browser, city, doc, rendered, {geometryOnly=false}={}) {
+  if (geometryOnly && (!model.roam || model.cityAsset))
+    throw Error('单独生成街区模型需要程序生成的三维路线');
   const media = path.join(target, 'media');
   // file:// WebGL textures require a same-origin data URL. Keep it separate
   // from geometry so a route-only edit reuses the same texture blob.
@@ -69,6 +71,7 @@ export async function buildRoute(model, target, require, browser, city, doc, ren
       path.join(target, '城市模型.glb'),
       Buffer.from(await page.evaluate(rows => window.exportCity(rows), sites), 'base64'),
     );
+    if (geometryOnly) return;
     if (model.roam) {
       await bakeRoam(target,doc,require,page,model.cityAsset,rendered);
       return;

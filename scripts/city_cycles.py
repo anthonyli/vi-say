@@ -11,8 +11,9 @@ import sys
 def settings(value):
     """Plain numeric tuning only. No project-supplied executable or output path."""
     defaults = dict(samples=8, width=1920, light_scale=1, exposure=0, soft_radius=.25)
-    if not isinstance(value, dict) or value.keys() - defaults.keys():
-        raise ValueError('cycles 只接受 samples、width、light_scale、exposure、soft_radius')
+    optional = {'sky_strength', 'haze_start', 'haze_end'}
+    if not isinstance(value, dict) or value.keys() - defaults.keys() - optional:
+        raise ValueError('cycles 只接受 samples、width、light_scale、exposure、soft_radius、sky_strength、haze_start、haze_end')
     data = {**defaults, **value}
     if not all(type(x) in (float, int) and math.isfinite(x) for x in data.values()):
         raise ValueError('cycles 参数必须为有限数值')
@@ -22,7 +23,55 @@ def settings(value):
         raise ValueError('cycles.samples 需为 1 至 4096 的整数')
     if not 0 <= data['light_scale'] <= 1000 or not -12 <= data['exposure'] <= 12 or not 0 <= data['soft_radius'] <= 100:
         raise ValueError('请检查 cycles 灯光、曝光和柔光半径')
+    if not 0 <= data.get('sky_strength', 1) <= 20:
+        raise ValueError('cycles.sky_strength 需在 0 到 20 之间')
+    if 'haze_start' in data or 'haze_end' in data:
+        if not 0 <= data.get('haze_start', -1) < data.get('haze_end', 0) <= 1e6:
+            raise ValueError('cycles.haze_start 和 haze_end 必须成对提供，远端应大于非负的近端')
     return data
+
+
+def _aerial_perspective(material, start, end, night):
+    """Blend distant camera rays toward the horizon, preserving cutouts and indirect light."""
+    tree = material.node_tree
+    if not tree or material.name == 'sky':
+        return
+    nodes, links = tree.nodes, tree.links
+    output = next((n for n in nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None)
+    if not output or not output.inputs['Surface'].links:
+        return
+    original = output.inputs['Surface'].links[0].from_socket
+    distance = nodes.new('ShaderNodeCameraData')
+    depth = nodes.new('ShaderNodeMapRange')
+    depth.clamp = True
+    depth.inputs[1].default_value = start
+    depth.inputs[2].default_value = end
+    depth.inputs[4].default_value = .94
+    links.new(distance.outputs['View Distance'], depth.inputs[0])
+    camera = nodes.new('ShaderNodeLightPath')
+    factor = nodes.new('ShaderNodeMath')
+    factor.operation = 'MULTIPLY'
+    links.new(camera.outputs['Is Camera Ray'], factor.inputs[0])
+    links.new(depth.outputs[0], factor.inputs[1])
+    # Preserve alpha-masked leaves. Filling their transparent area produces rectangles.
+    surface = original.node
+    if surface.type == 'BSDF_PRINCIPLED':
+        alpha = surface.inputs['Alpha']
+        opacity = nodes.new('ShaderNodeMath')
+        opacity.operation = 'MULTIPLY'
+        links.new(factor.outputs[0], opacity.inputs[0])
+        if alpha.is_linked:
+            links.new(alpha.links[0].from_socket, opacity.inputs[1])
+        else:
+            opacity.inputs[1].default_value = alpha.default_value
+        factor = opacity
+    horizon = nodes.new('ShaderNodeEmission')
+    horizon.inputs[0].default_value = (.022, .041, .08, 1) if night else (.42, .56, .69, 1)
+    mix = nodes.new('ShaderNodeMixShader')
+    links.new(factor.outputs[0], mix.inputs[0])
+    links.new(original, mix.inputs[1])
+    links.new(horizon.outputs[0], mix.inputs[2])
+    links.new(mix.outputs[0], output.inputs['Surface'])
 
 
 def create_scene(model, job):
@@ -57,6 +106,16 @@ def create_scene(model, job):
     world = bpy.data.worlds.new('环境光')
     scene.world = world
     world.color = (.021, .032, .061) if night else (.40, .49, .63)
+    if 'sky_strength' in options:
+        # In node-based worlds, setting World.color alone does not drive the background.
+        if world.node_tree is None:
+            world.use_nodes = True
+        background = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
+        background.inputs['Color'].default_value = (*world.color, 1)
+        background.inputs['Strength'].default_value = options['sky_strength']
+    if 'haze_start' in options:
+        for material in bpy.data.materials:
+            _aerial_perspective(material, options['haze_start'], options['haze_end'], night)
     # The KHR_lights_punctual importer converts candela to Blender's watts.
     # Keep a scene-level trim explicit so inherited lighting can be calibrated.
     for obj in scene.objects:

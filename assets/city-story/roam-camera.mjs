@@ -6,6 +6,16 @@ const smooth = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t));
 const lengths = new WeakMap();
 export const verticalFov = 37;
 
+// Reserve useful depth precision for the fine layers of a tabletop prop.
+// The survey and building cameras retain their independent metre-based limits.
+export function nearPlane(distance, shot, metresPerUnit) {
+  if (shot.model && !shot.outdoor && !shot.cycles && !shot.region)
+    return Math.max(0.0001, distance / 110);
+  const base = Math.max(0.0001, distance / 2000);
+  if (shot.model && !shot.outdoor && !shot.cycles) return base;
+  return Math.max(base, Math.min(distance / 50, 0.15 / (shot.model ? 1 : metresPerUnit || 5)));
+}
+
 // Blender imports the GLB's time zero at scene frame 0. Our first camera
 // key and first Cycles still use scene frame 1. Scrub both tracks together
 // when a viewer moves between a rendered shot and the interactive model.

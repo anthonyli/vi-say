@@ -4,7 +4,7 @@ description: 制作或修订城市人文片、GitHub 项目介绍、产品演示
 license: Apache-2.0
 metadata:
   author: Anthony Li
-  version: "0.0.24"
+  version: "0.0.25"
 ---
 
 # vi-say
@@ -22,7 +22,7 @@ metadata:
 | 视频类型 | 用户想看到什么 |
 |---|---|
 | [录屏精剪与素材配音](references/routes/recorded.md) | 剪现有视频、删口头禅、加提示，或给无声录屏配音。先看画面、听原片。 |
-| [城市人文片](references/routes/city-story.md) | 新城市用 [city-plan](references/tools/city-production.md#配音前核对完整稿) 建项。全程三维漫游，金色飞弧对切三件实物，俯瞰主城再落到街巷。讲历史、小吃、大学、博物馆与馆藏、诗人作品和代表人物。按系列参考片实测字速和换气。先给可互动的全景和特色场景，再用 Blender Cycles 精渲建筑，逐景对照后交付有声 HTML。 |
+| [城市人文片](references/routes/city-story.md) | 使用 [city-plan](references/tools/city-production.md#配音前核对完整稿) 建项，按本城实物尺寸[生成模型](references/tools/city-production.md#按尺寸生成地标)。按行程讲清历史、人物、饮食与今天的生活。默认交互式[单文件 HTML](references/tools/city-live.md)，明确需要视频时再导出。 |
 | [GitHub 项目介绍](references/routes/github.md) | 介绍开源项目的价值、用法与适用人群，展示真实界面，标明当日 Star 数。 |
 | [产品演示与教程](references/routes/product.md) | 跟着真实界面完成一件事，看清操作与结果。 |
 | [官网与品牌宣传片](references/routes/promotional.md) | 为主页、品牌或新品做短片，突出一个卖点和下一步行动，可无口播。可选[掌机、像素和机械按键动效](references/tools/promo-motion.md)。 |
@@ -42,7 +42,7 @@ metadata:
 ## 制作与交付
 
 - 脚本路径相对本技能目录。单期资料、[实际提示词](references/tools/production.md#调用时保存提示词)和成品留在制作项目。新配音只用授权声音，换声或改稿后按最终音轨重新对齐字幕、口型与动作。
-- 完整项目开工时登记[交付清单](references/tools/delivery-check.md)。默认先交可播放的 HTML，确认当前版本后再出成片和配套物。明确跳过前审或只要预览时按约定执行。
+- 完整项目开工时登记[交付清单](references/tools/delivery-check.md)。城市漫游默认交付单文件 HTML。其他类型默认先交可播放的 HTML，确认当前版本后再出成片和配套物。明确跳过前审或只要预览时按约定执行。
 - 有旁白的自媒体正式交付运行 `python scripts/production.py check-delivery <正式清单> --handoff`。说明实际看过、听过和未检查的部分，内部状态留在交付说明。交付和归档默认提供文件或目录链接，只有用户明确要求 ZIP 时才打包。
 - [归档](references/tools/archiving.md)沿用实际交付版本号，编号版用 `archive init --version vN`，单文件播放入口放在 `archive/<日期>/<项目>/vN/index.html`。同版离线 HTML 核验后省去重复整片 MP4。清理本项目在 `work/` 和 `outputs/` 下的入口，不留软链接。
 - 按本期材料区分作者经历、用户对具体版本的认可和实际发布。发布须有明确授权，记录发布状态时注明依据。

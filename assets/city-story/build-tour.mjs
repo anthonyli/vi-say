@@ -11,18 +11,19 @@ import { checkTour } from './check-roam.mjs';
 
 const [input, output] = process.argv.slice(2);
 const target = path.resolve(output);
-const { doc, assets, model } = JSON.parse(await fs.readFile(input, 'utf8'));
+const { doc, assets, model, geometryOnly = false } = JSON.parse(await fs.readFile(input, 'utf8'));
 if (!doc.roam?.tourPreview || !model.roam) throw Error('请使用三维漫游计划');
 const stage = await fs.mkdtemp(path.join(path.dirname(target), 'interactive-'));
 const media = path.join(stage, 'media');
 await fs.mkdir(media);
 const { map, shots, fps, routeStops, roam } = doc;
 const props = { map, shots, fps, routeStops, roam };
-await fs.writeFile(path.join(stage, 'timeline.js'), 'window.viSayPreview=' + JSON.stringify({ props }) + ';');
+if (!geometryOnly)
+  await fs.writeFile(path.join(stage, 'timeline.js'), 'window.viSayPreview=' + JSON.stringify({ props }) + ';');
 const required = new Set([
   model.cityAsset || 'terrain-texture',
   ...(model.streetModels || []).map((s) => s.file),
-  ...shots.filter((s) => s.model && s.model !== 'street.glb' && !s.region).map((s) => s.model),
+  ...(geometryOnly ? [] : shots.filter((s) => s.model && s.model !== 'street.glb' && !s.region).map((s) => s.model)),
 ]);
 for (const [source, name] of assets) {
   if (!required.has(name)) continue;
@@ -40,9 +41,7 @@ const browser = await openBrowser('chrome', {
   chromiumOptions: { gl: process.platform === 'darwin' ? 'angle' : 'swangle' },
   browserExecutable: process.env.REMOTION_BROWSER_EXECUTABLE,
 });
-try {
-  await buildRoute(model, stage, require, browser, map.series.at(-1).name, props);
-  await fs.mkdir(target);
+async function createViewer() {
   await fs.mkdir(path.join(target, 'media'));
   for (const file of await fs.readdir(media)) {
     if (file === 'roam-view.js' || file.endsWith('.glb.js'))
@@ -61,6 +60,13 @@ try {
     const issues = await page.evaluate(checkTour);
     if (issues.length) throw Error(issues.join('\n'));
   }
+}
+try {
+  await buildRoute(model, stage, require, browser, map.series.at(-1).name, props, undefined, {geometryOnly});
+  await fs.mkdir(target);
+  if (geometryOnly) {
+    await fs.rename(path.join(stage, '城市模型.glb'), path.join(target, 'street.glb'));
+  } else await createViewer();
 } finally {
   await browser.close({ silent: true });
 }

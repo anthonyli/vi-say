@@ -66,6 +66,7 @@ export async function checkTour() {
   if ($('#detail').options.length > 1) {
     choose('#detail', 1);
     await wait((v) => v.view === '2' && location.hash.startsWith('#model-'), '实物细看');
+    if ($('#stop').value !== '') throw Error('细看模型时显示了上一个街区站名');
     layout();
     const pose = read().pose.split(',').map(Number);
     const box = canvas.getBoundingClientRect();
@@ -94,9 +95,20 @@ export async function checkTour() {
     }, '双指平移与缩放');
     $('#home').click();
     await wait((v) => v.pose === pose.join(','), '复位后检查模型机位');
+    const entries = new Map([...$('#detail').options].filter(o => o.value).map(o => [shots[+o.value].model, o.text]));
+    const other = shots.findIndex(s => s.roam && !s.region && s.label &&
+      entries.has(s.model) && entries.get(s.model) !== s.label);
+    if (other >= 0) {
+      location.hash = '#model-' + other;
+      await wait((v) => v.view === '2' && +v.frame === shots[other].first, '同一模型的不同取景');
+      if ($('#detail').selectedOptions[0]?.text !== shots[other].label || $('#stop').value !== '')
+        throw Error('细看标题和当前取景不同');
+    }
   }
   location.hash = '#route-0';
   await wait((v) => v.station === '0' && +v.frame === stops[0].first, '路线直达');
+  if ($('#stop').value === '' || $('#detail').selectedOptions[0]?.text !== '细看模型')
+    throw Error('回到街区后站点或模型选择未恢复');
   $('#run').click();
   await wait((v) => +v.frame > stops[0].first, '自动漫游');
   $('#run').click();

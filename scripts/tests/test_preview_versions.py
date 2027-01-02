@@ -16,6 +16,36 @@ from city_editorial import check_opening_invitation, script_coverage
 
 
 class PreviewVersions(unittest.TestCase):
+    def test_live_shortcuts_change_with_the_player_and_preserve_local_pages(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)/'preview'
+            build = Path(temp)/'release'
+            build.mkdir()
+            (build/'index.html').write_text('offline page')
+            (build/'城市全景.html').write_text('legacy view')
+            publish(build,root,city=True)
+            folder=root/'配套文件/播放与试听'
+            tour, region=folder/'城市全景.html',folder/'全市地图.html'
+            previous=tour.read_text()
+            self.assertNotIn('#overview',previous)
+            (build/'城市全景.html').unlink()
+            report=build/'城市前审核对.json'
+            report.write_text(json.dumps({'mode':'realtime-html'}))
+            publish(build,root,city=True)
+            self.assertIn('../../latest/index.html#overview',tour.read_text())
+            self.assertIn('../../latest/index.html#city',region.read_text())
+            self.assertFalse((root/'v2/城市全景.html').exists())
+            self.assertFalse((root/'v2/media').exists())
+            report.unlink()
+            (build/'城市全景.html').write_text('next legacy view')
+            publish(build,root,city=True)
+            self.assertEqual(tour.read_text(),previous)
+            self.assertFalse(region.exists())
+            tour.write_text('local notes')
+            report.write_text(json.dumps({'mode':'realtime-html'}))
+            publish(build,root,city=True)
+            self.assertEqual(tour.read_text(),'local notes')
+
     def test_disposable_city_stage_hands_off_only_private_rendered_files(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
