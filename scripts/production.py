@@ -269,6 +269,9 @@ def main():
     if sys.argv[1:2] == ['record-prompt']:
         from prompt_store import main as prompt_main
         return prompt_main(sys.argv[2:])
+    if sys.argv[1:2] == ['city-model']:
+        from city_model import main as model_main
+        return model_main(sys.argv[2:])
     if sys.argv[1:2] == ['archive']:
         from archive_project import main as archive_main
         return archive_main(sys.argv[2:], prog=f'{Path(sys.argv[0]).name} archive')
@@ -302,6 +305,7 @@ def main():
     a = sub.add_parser('city-check-script', help='Verify city coverage in the draft before recording')
     a.add_argument('plan', type=Path)
     a.add_argument('draft', type=Path, help='JSON with captions containing id and text')
+    sub.add_parser('city-model', help='Generate a street or close-up GLB from reusable building parts')
     a = sub.add_parser('city-plan', help='Create a new full 3D episode with the current coverage, cue and route fields')
     a.add_argument('city')
     a.add_argument('--memory',action='store_true',help='Include an author-supplied memory and a later callback')

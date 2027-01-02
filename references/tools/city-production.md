@@ -133,6 +133,41 @@ python scripts/city_blender.py check "$edition/市区运镜.blend" \
 
 默认从同目录的运镜和镜头节奏中选出日夜最近处、相对目标最高处及同镜内视线转动最快的一帧，自动去重。加 `--frames 120 250` 可改用本期指定帧号。
 
+### 按尺寸生成地标
+
+[city-model](../../scripts/city_model.py) 用一份参数生成两种精度的自包含 GLB。先运行 `python scripts/production.py city-model --help` 查看可用类型。示例尺寸只供试做。选择与本城实物相符的构件，按当期资料修改参数，再生成模型。配置和结果都放在本期项目，保留原文件，改版时换文件名。
+
+```sh
+work=本期
+python scripts/production.py city-model --example hip_hall > "$work/models/hall.json"
+# 校正尺寸、开间和材质色后再生成两版
+python scripts/production.py city-model "$work/models/hall.json" --output "$work/models/hall-street.glb"
+python scripts/production.py city-model "$work/models/hall.json" --detail close --output "$work/models/hall-close.glb"
+```
+
+- [单层四坡厅堂](../../scripts/city_hall.py) 用 `hip_hall`。檐口总面宽、进深为 `width`、`depth`，柱心到檐边为 `overhang`。正面开间 `bays` 取奇数以便居中设门，侧面为 `side_bays`。由柱距布置窗格和台阶。[屋面](../../scripts/city_roof.py)的起翘、弯曲和瓦垄间距用 `lift`、`curvature`、`tile_spacing`。模型顶高包括脊饰，比 `eave + rise` 高 0.18 米。多层和其他屋顶形制要按实物另建。
+- [圆弧石券](../../scripts/city_arch.py) 用 `stone_arch`。按内弧量净跨 `span`、矢高 `rise` 和起拱标高 `spring`。进深为 `depth`，径向厚度为 `thickness`，奇数 `blocks` 控制近景券石数。构件只含券环，桥台、墙体和地面另建。
+- [提篮拱桥](../../scripts/city_bridge.py) 用 `arch_bridge`。桥面沿 X 轴，单跨长 `span` 乘跨数 `spans` 得到总长。填桥面宽 `width`、墩底至路面的高度 `deck_height`、路面至拱顶的高度 `rise` 和每跨每侧的吊杆数 `hangers`。从桥头看双拱内倾，再从侧面核对拱顶、吊杆和桥墩。
+- [双柱石牌坊](../../scripts/city_gate.py) 用 `stone_gate`。填两柱内侧间距 `span`、柱宽 `post` 和含柱头的通高 `height`。近景增加卷草浮雕。正面匾额可按下文用 `artwork` 嵌图，宽高约为 `0.56 × span` 和 `1.03 × post`。
+- [退台玻璃塔楼](../../scripts/city_tower.py) 用 `glass_tower`。在 `dimensions.tiers` 从下往上填写 1 至 8 段，每段给外宽 `width`、进深 `depth`、层数 `storeys` 和层高 `floor_height`，各段居中且宽深不能向上增加。总高按各段层数乘层高求和。用 `dimensions.bay` 指定幕墙目标分格宽，实际按整列等分。街景和近景共用窗格与退台位置，近景加实体竖梃、层间横梁和冠部线脚。用俯视核对退台，再从街面看窗格与楼层能否对齐。
+- [双轮缘摩天轮](../../scripts/city_wheel.py) 用 `ferris_wheel`。量轮轴到轿厢吊点的半径 `radius`、轿厢直径 `cabin_diameter`、最低处厢底距地面高度 `clearance`，填轿厢数 `cabins`。`phase_deg` 从正上方顺时针计度，生成静态姿态，轿厢始终竖直。近景补轮缘桁架和窗框。
+- [多层石塔](../../scripts/city_kit_pagoda.py) 用 `stone_pagoda`。从地面量到塔刹尖的总高填 `height`，台基外接圆直径填 `diameter`。按实物设层数 `storeys`（1 至 13）、边数 `sides`（4 至 12 的偶数）、顶层与首层塔身直径比 `taper`（0.5 至 1）和栏杆开关 `balustrade`。塔门朝 +Z。灰石砌缝贴图随模型嵌入，按取材调整 `colors.Masonry`、`Eaves` 和 `Spire`。先从斜上方数层和转角，再降到街口看塔门和挑檐。逐帧查檐下穿面、塔刹出框和字幕遮挡。
+- [带圈足的青花瓷碗](../../scripts/city_kit_bowl.py) 用 `porcelain_bowl`。碗口朝 +Y，口沿外径填 `diameter`，从圈足底面到口沿的总高填 `height`，胎厚填 `wall`。釉色与茶汤可用 `colors.Porcelain`、`colors.Tea` 调整，`tea: false` 留空碗。用当地食物时另做内容物。先俯视碗口，再斜落看釉纹和圈足。转过背面检查青花接缝，沿桌沿检查接地、茶面与内壁相接处。
+
+- [收褶面点](../../scripts/city_kit_bun.py) 用 `pleated_bun`。按实物填最宽处直径 `diameter`、总高 `height` 和褶数 `pleats`（6 至 24）。先俯看收口，再用相同尺寸另建一份 `flipped: true`，切到翻面后的焦底。做蒸点设 `pan_fried: false`。两面都能落在桌上，默认近景从俯视转到斜侧，可沿桌沿检查接触和褶纹。
+
+- [双头渡船](../../scripts/city_ferry.py) 用 `ferry`，船头朝 +X，水线中心在原点。按船长 `length`、船宽 `width`、水线至甲板高 `deck_height`、水线处相对甲板的宽度收分 `taper`（0.04 至 0.28）建模。可调栏高 `rail_height`、驾驶室长度 `cabin_length`、驾驶室所在侧 `cabin_side`（1 为 +Z，−1 为 −Z）及每侧护舷数 `fenders`。静态模型含两端跳板。要沿航道行驶，在街区建模脚本中将 `ferry_meshes` 的各部件绑定至同一个运动编号，指定 `body: "ship"`，用场景单位填写船长。
+
+以上构件的尺寸都用米，Y 向上，除单独标明的朝向和基点外，正面朝 +Z，基点在底部投影中心。默认 `street` 放在路线的 `street_models`，`close` 放在独立镜头的 `model`，镜头 `landmark` 对应地标的 `label`。用同一基点和朝向衔接。按实际地形换算 `scale`，参见[地标校高](#建筑近景与-cycles)。生成结果给出字节数、三角面数和模型顶高，实物高度另查依据。
+
+书刊、木刻板和路牌可用[单面印刷板](../../scripts/city_panel.py)。先运行 `python scripts/production.py city-model --example printed_panel`，把输出保存为本期的 `panel.json`。在 `dimensions` 中按米填画面宽 `width`、画面高 `height` 和板厚 `thickness`。平放时印刷面朝 +Y，图上边朝 −Z。竖牌用 `upright: true`，印刷面朝 +Z，图上边朝 +Y。
+
+在 JSON 顶层加 `"artwork": "cover.png"`，路径相对配置文件。PNG 或 JPEG 会按原字节嵌入 GLB，先转正图案、核对授权并清除敏感元数据。保留 `colors.Print` 的白色可避免偏色。省略图案可先试尺寸。运行 `python scripts/production.py city-model panel.json --detail close --output panel.glb` 生成带倒角的近景版，默认街景版为直边。
+
+自建模型时也让图案和底色共用一个面，直接给该面赋 UV，四角与侧壁接合。移除图案下面多余的盖板，避免近乎重叠的两层在推近时交替闪现。用最终机位连播，核对字向、边缘和底色。
+
+扩展构件时，优先使用[通用几何与导出](../../scripts/city_geometry.py)。新增类型在 `city_model.MODELS` 登记参数示例、生成函数和颜色表，保留 `Landmark` 根节点及可选的部件名。运行仓库的 `scripts/tests/test_city_model.py` 测试，所有登记的示例都会用两个景别生成并检查尺度和文件大小。再为本期改进补一个使用不同尺寸的测试，避免把单期特征固化在生成器里。
+
 ### 屋面和拱券
 
 先对照立面和斜侧面的资料认清形制。等坡四面屋顶和圆弧券可用[建筑轮廓工具](../../scripts/city_architecture.py)。单位为米，Y 向上。以下尺寸只用于演示。
